@@ -32,7 +32,7 @@ import { Inspector } from "@/shell/Inspector";
 import { Sidebar } from "@/shell/Sidebar";
 import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
-import { FlaskIcon, KIND_ICONS } from "@/shell/icons";
+import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
 import { nodeMetrics } from "@/shell/nodeMetrics";
 import { emptyTabs, tabsReducer, type Tab } from "@/shell/tabs";
 import { classColumns as classColumnsOf } from "@/shell/classColumns";
@@ -399,8 +399,13 @@ export function Shell() {
           <button className="btn" onClick={openImport}>
             Import…
           </button>
-          <button className="btn" onClick={() => setTheme(theme === "t-light" ? "t-dark" : "t-light")}>
-            {theme === "t-light" ? "Dark" : "Light"}
+          <button
+            className="btn"
+            aria-label={theme === "t-light" ? "Switch to dark theme" : "Switch to light theme"}
+            title={theme === "t-light" ? "Switch to dark theme" : "Switch to light theme"}
+            onClick={() => setTheme(theme === "t-light" ? "t-dark" : "t-light")}
+          >
+            {theme === "t-light" ? <MoonIcon /> : <SunIcon />}
           </button>
           <button className="btn" onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>
             Outline

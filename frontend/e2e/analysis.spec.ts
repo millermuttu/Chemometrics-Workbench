@@ -889,7 +889,7 @@ test("an open tab's plots take a theme change without a remount (#428)", async (
   await expect(page.getByTestId("scores-plot")).toBeVisible();
   const light = await drawn(page, "scores-plot");
 
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   const surface = await page.evaluate(() =>
     getComputedStyle(document.querySelector(".app") as HTMLElement)
       .getPropertyValue("--surface")

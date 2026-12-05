@@ -96,7 +96,7 @@ test("the plot is drawn from the tokens, in whichever theme is applied", async (
     );
 
   expect(await paper()).toContain("rgb(255, 255, 255)");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   await expect
     .poll(async () => await paper())
     .toContain("rgb(12, 20, 19)");
