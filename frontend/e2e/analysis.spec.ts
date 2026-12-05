@@ -548,6 +548,49 @@ test("an outlier row flags samples by rule, and hovering one names it", async ({
   await expect(page.getByTestId("flag-row").first()).toHaveAttribute("aria-pressed", "true");
 });
 
+test("ticking flagged samples leaves the rows in place and rings them in both plots (#435)", async ({
+  page,
+}) => {
+  // Read-only: nothing is excluded.
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  const row = page.getByTestId("outliers-row");
+  await row.scrollIntoViewIfNeeded();
+  const flagRows = page.getByTestId("flag-row");
+  await expect.poll(() => flagRows.count()).toBeGreaterThan(2);
+  const exclude = row.getByRole("button", { name: /and rerun$/ });
+  await expect(exclude).toBeDisabled();
+
+  // Measured once, before any tick: the audit's second click landed between
+  // rows because the first one pushed them down.
+  const boxes = [];
+  for (let n = 0; n < 3; n += 1) {
+    boxes.push((await flagRows.nth(n).getByRole("checkbox").boundingBox())!);
+  }
+  for (const box of boxes) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  for (let n = 0; n < 3; n += 1) await expect(flagRows.nth(n).getByRole("checkbox")).toBeChecked();
+  await expect(exclude).toHaveText("Exclude 3 and rerun");
+  await expect(exclude).toBeEnabled();
+
+  const ids = await Promise.all(
+    [0, 1, 2].map(async (n) => (await flagRows.nth(n).locator("td").nth(1).innerText()).trim()),
+  );
+  const ringed = (plot: string, name: string) =>
+    page.getByTestId(plot).evaluate((element, trace) => {
+      const data = (element as unknown as { data: { name?: string; text?: string[] }[] }).data;
+      return [...(data.find((t) => t.name === trace)?.text ?? [])].sort();
+    }, name);
+  for (const plot of ["influence-plot", "leverage-plot"]) {
+    await expect.poll(() => ringed(plot, "Ticked")).toEqual([...ids].sort());
+  }
+
+  // Hovering a row rings its point too.
+  await flagRows.nth(3).hover();
+  const hovered = (await flagRows.nth(3).locator("td").nth(1).innerText()).trim();
+  await expect.poll(() => ringed("influence-plot", "Hovered")).toEqual([hovered]);
+});
+
 test("a PLS-DA is diagnosed class by class, its flags most rules first", async ({ page }) => {
   // #335, outliers.md section 8. Read-only.
   const auth = { Authorization: "Bearer e2e-token" };

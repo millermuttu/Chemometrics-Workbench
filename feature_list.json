@@ -290,9 +290,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test ticks three rows by position and gets three ticks, and finds the ticked samples highlighted in both outlier plots"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/435_flagged-samples. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; full playwright suite 125 passed. analysis.spec.ts 'ticking flagged samples leaves the rows in place and rings them in both plots (#435)' finds the Exclude and rerun button present and disabled, measures the first three checkboxes once and clicks all three at those positions (three ticked, 'Exclude 3 and rerun' enabled), finds a 'Ticked' trace holding exactly those three sample ids in influence-plot and leverage-plot, and a 'Hovered' trace holding the hovered row's id; fails with frontend/src stashed (Expected disabled: the button did not exist until a tick).",
+      "notes": "The exclude button is always rendered, disabled with a tooltip until a row is ticked, so the first tick shifts nothing. Ticked and hovered state moved from Flags up to OutlierRow; markedTrace (plot/analysis.ts) draws a ring trace over the points whose text is a marked sample id, in both outlier plots, including the classwise influence plot."
     },
     {
       "id": "plot-legends",
