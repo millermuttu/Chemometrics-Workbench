@@ -102,7 +102,7 @@ test("a corrected axis kind is the unit the spectra are plotted in", async ({ pa
   const outline = page.getByRole("complementary", { name: "Project outline" });
   await expect(outline.getByRole("button", { name: "Run 1 succeeded" })).toBeVisible();
   await outline.getByRole("button", { name: /^Source/ }).first().dblclick();
-  await expect(page.getByTestId("spectra-plot")).toContainText("wavenumber_cm-1 (cm-1)");
+  await expect(page.getByTestId("spectra-plot")).toContainText("Wavenumber (cm-1)");
   // Four samples are drawn whole, with no band: this view went blank on a set
   // that small until #355.
   await expect(page.getByText("every spectrum drawn (4)")).toBeVisible();

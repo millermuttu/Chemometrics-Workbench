@@ -37,7 +37,15 @@ function Field({
     <div style={{ padding: "3px 12px" }}>
       <div className="kv" style={{ padding: 0, alignItems: "center" }}>
         <b title={field.description}>{field.title}</b>
-        {field.options ? (
+        {field.kind === "boolean" ? (
+          // #440: a yes or no is a checkbox, not a text field holding "true".
+          <input
+            type="checkbox"
+            aria-label={field.title}
+            checked={value === "true"}
+            onChange={(event) => onChange(event.target.checked ? "true" : "false")}
+          />
+        ) : field.options ? (
           <select
             aria-label={field.title}
             className="mono"

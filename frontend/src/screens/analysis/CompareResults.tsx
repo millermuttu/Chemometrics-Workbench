@@ -1,5 +1,6 @@
 import { useResults, type PcaPayload } from "@/api/queries";
 import { Panel } from "@/screens/analysis/Panel";
+import { formatNumber } from "@/format";
 
 /** Two terminal nodes side by side — DESIGN_BRIEF.md §5's reason for the canvas.
  *
@@ -104,7 +105,7 @@ function Row({ label, a, b, delta, better }: CompareRow) {
       >
         {delta === undefined
           ? "—"
-          : `${delta > 0 ? "+" : ""}${delta.toFixed(4)}`}
+          : `${delta > 0 ? "+" : ""}${formatNumber(delta)}`}
         {better === undefined ? "" : better ? " ▾" : " ▴"}
       </td>
     </tr>

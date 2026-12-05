@@ -30,7 +30,7 @@ test("the axes carry their components and the loadings axis its real unit", asyn
   await openResults(page);
   await expect(page.getByTestId("scores-plot")).toContainText("PC 1 (68.9%)");
   await expect(page.getByTestId("scores-plot")).toContainText("PC 2 (28.4%)");
-  await expect(page.getByTestId("loadings-plot")).toContainText("wavelength_nm (nm)");
+  await expect(page.getByTestId("loadings-plot")).toContainText("Wavelength (nm)");
 
   await page.getByLabel("Scores y axis").selectOption("2");
   await expect(page.getByTestId("scores-plot")).toContainText("PC 3 (1.6%)");
@@ -785,11 +785,15 @@ test("a permutation test runs as a job and places the PLS in its null", async ({
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
   await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  // #440: before it runs, a sentence rather than empty axes.
+  await expect(page.getByTestId("permutation-empty")).toBeVisible();
+  await expect(page.getByTestId("permutation-plot")).toBeHidden();
   await page.getByLabel("Permutations").fill("20");
   await page.getByRole("button", { name: "Run permutation test" }).click();
   await expect(page.getByText("p = 0.0476 · 20 permutations · seed 0")).toBeVisible({
     timeout: 150_000,
   });
+  await expect(page.getByTestId("permutation-empty")).toHaveCount(0);
   await expect
     .poll(() =>
       page.evaluate(() => {

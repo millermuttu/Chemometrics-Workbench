@@ -1,3 +1,4 @@
+import { sentenceLabel } from "@/format";
 /** Parameter forms built from `models.py`'s own JSON Schema.
  *
  * The rule from #47: where the form and the schema could drift, generate from
@@ -91,7 +92,8 @@ function toField(name: string, raw: JsonSchemaField, defs: StepSchema["$defs"]):
             : "unsupported";
   return {
     name,
-    title: field.title ?? name,
+    // #440: one casing for every label, from the field name.
+    title: sentenceLabel(name),
     description: field.description,
     kind,
     options,

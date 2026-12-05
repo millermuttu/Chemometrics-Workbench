@@ -36,7 +36,7 @@ dragged from the one before, then click **Save**:
 3. **PLS-DA 5 LV**. Its class column is `meat`, the first label column. The inspector also
    offers `supplier`.
 
-Double-click the **K-fold 10** node in the outline. In the inspector, set **Stratify By** to
+Double-click the **K-fold 10** node in the outline. In the inspector, set **Stratify by** to
 `meat` and click **Apply and re-run**. Each fold then holds two samples of each meat. An unstratified
 fold of six samples could hold no pork at all, and the model would never be tested on pork in that
 fold.

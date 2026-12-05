@@ -64,7 +64,7 @@ test("the band is the token's envelope over the whole set", async ({ page }) => 
 test("the axes carry their real units", async ({ page }) => {
   await openSpectra(page);
   const plot = page.getByTestId("spectra-plot");
-  await expect(plot).toContainText("wavelength_nm (nm)");
+  await expect(plot).toContainText("Wavelength (nm)");
   await expect(plot).toContainText("Absorbance");
 });
 

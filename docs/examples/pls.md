@@ -31,7 +31,7 @@ steps this way, each dragged from the one before:
 ![Adding a step from a node's port](../images/screens/ex-branch-menu.png)
 
 Click **Save**. Then double-click the new PLS node in the outline. In the inspector, set **Target**
-to `fat` and **N Components** to `10`, and click **Apply and re-run**.
+to `fat` and **N components** to `10`, and click **Apply and re-run**.
 
 ![The pipeline with its calibration branch](../images/screens/ex-pls-pipeline.png)
 
@@ -50,7 +50,7 @@ gives that deviation as the **RMSECV spread** across the ten folds, a spread of 
 the first component count below 2.51. That is **4 components**.
 
 The curve marks that count with a ring, "one SD at A = 4" in its note. Click the point at 4 on the
-curve, or set **N Components** to `4` and click **Apply and re-run**. The curve keeps all ten
+curve, or set **N components** to `4` and click **Apply and re-run**. The curve keeps all ten
 points, so the evidence for the choice stays in view. The header and **Calibration metrics** now
 read:
 
@@ -98,7 +98,7 @@ same model as data, for a language other than Python.
 ## 5. Comparing two preprocessing choices
 
 Every run is kept under **Experiments** in the outline. To see what the derivative's window does,
-double-click **SG d1 w11**, set **Window Length** to `15`, and click **Apply and re-run**. The node
+double-click **SG d1 w11**, set **Window length** to `15`, and click **Apply and re-run**. The node
 now reads **SG d1 w15**, and the calibration re-runs to RMSECV 2.44.
 
 Open the newest run in **Experiments** and choose the previous one in **Compare with…**. The

@@ -382,9 +382,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green; unit tests cover the formatter's integer and negative-zero cases",
         "an e2e test finds a checkbox for Shuffle and 'Wavelength (nm)' on an axis"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-06, fix/440_formatting. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 196 passed, including src/__tests__/format.test.ts (formatNumber writes 5 and 10 whole, -0.00001 as 0.0000, -0 as 0; sentenceLabel; axisTitle 'Wavelength (nm)'); it fails with frontend/src stashed (no format module). inspector.spec.ts 'a split is edited like a step' finds a checked checkbox named Shuffle and the 'N splits' label; fails with frontend/src stashed (toBeChecked on a text field). spectra.spec.ts and analysis.spec.ts find 'Wavelength (nm)' on the axis, empty.spec.ts 'Wavenumber (cm-1)'; analysis.spec.ts permutation test finds the empty state before the run and none after. Full playwright suite: 126 passed, 3 failed - all docs-comparison.spec.ts, which passed 'N Orthogonal' to an exact label; fixed, and docs-comparison, docs-validation, docs-classification then 3 passed. One #451 flake (#430 save model) passed on --last-failed; commented on #451.",
+      "notes": "src/format.ts holds formatNumber, sentenceLabel and axisTitle. Field labels come from sentenceLabel(name) in schema.ts, not the schema's title-cased title. Boolean fields are checkboxes. Metrics in the inspector, calibration panel and comparison deltas use formatNumber. Axis titles everywhere use axisTitle. The permutation panel shows 'Not run yet' with a visible Permutations label until it has a result. docs/examples field names follow the new casing."
     },
     {
       "id": "shortcuts",

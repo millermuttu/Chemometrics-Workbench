@@ -30,7 +30,7 @@ test("the validation example, step by step", async ({ page }) => {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(node(page, "PLS-DA 5 LV")).toHaveCount(1);
   await outline(page).getByRole("button", { name: /^K-fold 10/ }).first().dblclick();
-  await apply(page, { "Group By": "sample" });
+  await apply(page, { "Group by": "sample" });
   await canvas(page);
   await expect(page.getByTestId("node-complete")).toHaveCount(4, { timeout: 120_000 });
   await shoot(page, "ex-grouped-pipeline");
