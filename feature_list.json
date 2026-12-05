@@ -199,9 +199,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test applies a parameter change and finds the new label in the tab, header and inspector, and a saved model's registry name matches the node's label"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/430_stale-labels. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built. analysis.spec.ts 'an Apply renames the tab, the header and the inspector, and Save model takes the new name (#430)' sets PLS 5 LV to 4 components, applies, and finds 'PLS 4 LV · ' in the outline, the tab, the results header and the inspector, no 'PLS 5 LV' tab, and a model saved under the offered name in /api/models; 'two steps that read alike are numbered in the outline and on the canvas (#430)' finds the seeded Mean centre steps labelled uniquely, 'Mean centre', 'Mean centre 2', and 'Mean centre 2' on the canvas. Both fail with src/ stashed. Full playwright suite 120 passed with one failure (spectra.spec.ts 'the band is the token's envelope over the whole set') that passed on rerun; --project seeded then 83 passed.",
+      "notes": "Tab titles for results and spectra tabs are derived at render from nodeLabels() over the current pipeline, so the tab, header, inspector and Save model's default name follow an Apply. nodeLabels() numbers repeated labels in pipeline order and is shared by the outline, canvas and tabs. The model name field is now drawn as a field, which was the 'label twice' in the header."
     },
     {
       "id": "not-run-state",

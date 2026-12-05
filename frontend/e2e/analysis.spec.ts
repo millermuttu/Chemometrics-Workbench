@@ -1000,3 +1000,63 @@ test("an open tab's plots survive repeated Apply and re-run (#428)", async ({ pa
     ).toBe(200);
   }
 });
+
+test("an Apply renames the tab, the header and the inspector, and Save model takes the new name (#430)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  let saved: string | undefined;
+  try {
+    await page.goto("/?token=e2e-token");
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+    await expect(page.getByRole("tab", { name: /PLS 5 LV/ })).toBeVisible();
+
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.getByLabel("N Components").fill("4");
+    await inspector.getByRole("button", { name: "Apply and re-run" }).click();
+    await expect(page.getByTestId("analysis-header")).toContainText("4 components", { timeout: 60_000 });
+
+    const label = /^PLS 4 LV · /;
+    await expect(outline.getByRole("button", { name: label }).first()).toBeVisible();
+    await expect(page.getByRole("tab", { name: label })).toBeVisible();
+    await expect(page.getByTestId("analysis-header")).toContainText("PLS 4 LV · ");
+    await expect(inspector).toContainText("PLS 4 LV · ");
+    await expect(page.getByRole("tab", { name: /PLS 5 LV/ })).toHaveCount(0);
+
+    // The name offered, and so the one registered, is the node's as it is now.
+    const name = await page.getByTestId("model-name").inputValue();
+    expect(name).toMatch(label);
+    await page.getByTestId("save-model").click();
+    await expect(outline.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).last()).toBeVisible();
+    const models = (await (await page.request.get("/api/models", { headers: auth })).json()) as {
+      model_id: string;
+      name: string;
+    }[];
+    saved = models.find((model) => model.name === name)?.model_id;
+    expect(saved).toBeDefined();
+  } finally {
+    if (saved) await page.request.delete(`/api/models/${saved}`, { headers: auth });
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
+});
+
+test("two steps that read alike are numbered in the outline and on the canvas (#430)", async ({ page }) => {
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  // The seeded pipeline centres on several branches: each label is used once.
+  const names = (await outline.locator(".srow").allInnerTexts())
+    .map((text) => text.split("\n")[0].trim())
+    .filter((text) => text.startsWith("Mean centre"));
+  expect(names.length).toBeGreaterThan(1);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.slice(0, 2)).toEqual(["Mean centre", "Mean centre 2"]);
+  await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+  await expect(page.locator(".react-flow__node", { hasText: "Mean centre 2" })).toHaveCount(1);
+});

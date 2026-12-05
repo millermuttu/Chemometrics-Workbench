@@ -212,6 +212,24 @@ export function nodeLabel(node: PipelineNode, datasets?: DatasetEntry[]): string
   }
 }
 
+/** Every node's label, numbered where two would read alike (#430): the
+ * second "Mean centre" is "Mean centre 2", in pipeline order. The outline,
+ * the canvas and the tab titles all read these, so they cannot disagree. */
+export function nodeLabels(
+  nodes: PipelineNode[] | undefined,
+  datasets?: DatasetEntry[],
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const node of nodes ?? []) {
+    const label = nodeLabel(node, datasets);
+    const count = (seen.get(label) ?? 0) + 1;
+    seen.set(label, count);
+    labels.set(node.id, count === 1 ? label : `${label} ${count}`);
+  }
+  return labels;
+}
+
 /** "Run 12", counted from the project's first rather than from the top of the
  * list, so a run keeps its number as later ones arrive. */
 export function runLabel(run: ExperimentRow, index: number, total: number): string {
@@ -261,6 +279,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
   const removeVersion = useDeleteVersion();
   const removeRun = useDeleteExperiment();
   const removeModel = useDeleteModel();
+  const labels = nodeLabels(pipeline.data?.nodes, datasets.data);
 
   return (
     <aside className={`side${collapsed ? " rail" : ""}`} aria-label="Project outline">
@@ -305,7 +324,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             <Row
               key={node.id}
               icon={<NodeIcon />}
-              label={nodeLabel(node, datasets.data)}
+              label={labels.get(node.id)!}
               dim={state && state !== "complete" ? state : node.id}
               depth={node.type === "source" ? 26 : 34}
               selected={activeId === node.id}
@@ -314,7 +333,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                   {
                     id: node.id,
                     kind: node.type === "estimator" ? "results" : "spectra",
-                    title: nodeLabel(node, datasets.data),
+                    title: labels.get(node.id)!,
                   },
                   transient,
                 )
