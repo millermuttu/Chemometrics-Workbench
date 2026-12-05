@@ -1331,7 +1331,16 @@ function SaveModel({ nodeId, title }: { nodeId: string; title: string }) {
         data-testid="model-name"
         value={value}
         onChange={(event) => setName(event.target.value)}
-        style={{ width: 150 }}
+        // #430: drawn as a field, so it does not read as the title twice.
+        style={{
+          width: 150,
+          height: 24,
+          padding: "0 6px",
+          border: "1px solid var(--rule)",
+          borderRadius: 3,
+          background: "var(--surface)",
+          color: "var(--ink)",
+        }}
       />
       <button type="submit" data-testid="save-model" disabled={save.isPending || !value.trim()}>
         {save.isPending ? "Saving…" : "Save model"}

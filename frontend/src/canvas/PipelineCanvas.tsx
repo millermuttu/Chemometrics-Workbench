@@ -39,7 +39,7 @@ import {
   type FlowEdge,
   type FlowNode,
 } from "@/canvas/graph";
-import { nodeLabel } from "@/shell/Sidebar";
+import { nodeLabel, nodeLabels } from "@/shell/Sidebar";
 
 import "@xyflow/react/dist/style.css";
 
@@ -189,13 +189,14 @@ export function PipelineCanvas({
 
   const graph = useMemo(() => {
     if (!pipeline.data) return { nodes: [], edges: [] };
+    const labels = nodeLabels(nodes, datasets);
     const style = getComputedStyle(document.documentElement);
     const token = (name: string) => style.getPropertyValue(`--${name}`).trim() || "currentColor";
     const committed = {
       nodes: toNodes(
         { ...pipeline.data, nodes },
         state.data,
-        (node) => nodeLabel(node, datasets),
+        (node) => labels.get(node.id) ?? nodeLabel(node, datasets),
         (id) => edit(() => remove(nodes, id)),
         onCompare && {
           ids: picked,

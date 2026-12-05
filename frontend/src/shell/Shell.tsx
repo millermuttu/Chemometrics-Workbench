@@ -33,7 +33,7 @@ import { SpectraView } from "@/screens/SpectraView";
 import { ThemeName } from "@/plot/theme";
 import { Inspector } from "@/shell/Inspector";
 import { ProjectMenu } from "@/shell/ProjectMenu";
-import { Sidebar } from "@/shell/Sidebar";
+import { Sidebar, nodeLabels } from "@/shell/Sidebar";
 import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
 import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
@@ -465,8 +465,17 @@ export function Shell() {
     [pipeline.data, save, startRun, attempt],
   );
 
-  const activeTab = state.tabs.find((tab) => tab.id === state.activeId);
-  const splitTab = state.tabs.find((tab) => tab.id === state.splitId);
+  // #430: a node's tab is titled by the node as it is now, not as it was when
+  // the tab opened, so an Apply renames the tab, the header and the inspector
+  // - and the name Save model offers.
+  const labels = nodeLabels(pipeline.data?.nodes, datasets.data);
+  const tabs = state.tabs.map((tab) =>
+    (tab.kind === "results" || tab.kind === "spectra") && labels.has(tab.id)
+      ? { ...tab, title: labels.get(tab.id)! }
+      : tab,
+  );
+  const activeTab = tabs.find((tab) => tab.id === state.activeId);
+  const splitTab = tabs.find((tab) => tab.id === state.splitId);
   const samples = datasets.data?.[0]?.versions.at(-1);
   const noDatasets = datasets.isSuccess && datasets.data.length === 0;
   /** What a PLS node can model: the columns of the version the recipe runs on. */
@@ -557,7 +566,7 @@ export function Shell() {
 
         <main className="doc">
           <TabStrip
-            tabs={state.tabs}
+            tabs={tabs}
             activeId={state.activeId}
             splitId={state.splitId}
             progress={
