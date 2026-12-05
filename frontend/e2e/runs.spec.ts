@@ -138,6 +138,15 @@ test("the failure names its cause, marks the node, and shows no trace", async ({
   await expect(failure).not.toContainText("Traceback");
   await expect(page.locator(".status")).toContainText(/rank \d+/);
 
+  // #417: no tab was on the pipeline, so the corner says so too, names the
+  // node, and stays: a failure is dismissed, not timed out.
+  const notice = page.getByTestId("run-notice");
+  await expect(notice).toContainText(/^Run \d+ failed at node pca_e: \d+ components were asked/);
+  await page.waitForTimeout(9_000);
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+
   // --fail is semantic and separate from the data palette on purpose: a
   // failing thing must never read as a red spectrum.
   const colours = await page.evaluate(() => {
@@ -205,7 +214,15 @@ test("a train/test split runs, and its PLS reports on the held-out set", async (
   await expect(inspector.getByLabel("Test Size")).toHaveValue("0.25");
 
   await page.getByRole("button", { name: "Run pipeline" }).click();
-  await expect(page.locator(".status")).toContainText("Done", { timeout: 150_000 });
+  // #417: away to another tab while it runs, and the corner says it ended.
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  const notice = page.getByTestId("run-notice");
+  await expect(notice).toContainText(/^Run \d+ finished/, { timeout: 150_000 });
+  await expect(page.locator(".status")).toContainText("Done");
+  // A notice opens its run; a finished run's then goes by itself.
+  await notice.getByRole("button", { name: /finished/ }).click();
+  await expect(page.getByTestId("experiment-view")).toBeVisible();
+  await expect(notice).toHaveCount(0);
 
   await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
   // 3,000 synthetic samples: the model is fitted on all of them (#330), and
