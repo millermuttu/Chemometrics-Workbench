@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { checkBounds, specFor, stepSpecs, type StepSchema } from "@/inspector/schema";
+import { checkBounds, rangeText, specFor, stepSpecs, type FieldSpec, type StepSchema } from "@/inspector/schema";
 
 const FIXTURES = path.resolve(import.meta.dirname, "../../../tests/fixtures/contract");
 const read = <T,>(name: string) =>
@@ -124,5 +124,25 @@ describe("an estimator's or a split's spec", () => {
     expect(shuffle.kind).toBe("boolean");
     expect(checkBounds(shuffle, "true")).toBeNull();
     expect(checkBounds(shuffle, "yes")).toBe("Shuffle must be true or false");
+  });
+});
+
+describe("rangeText (#419)", () => {
+  const field = (bounds: Partial<FieldSpec>): FieldSpec => ({
+    name: "x",
+    title: "X",
+    kind: "integer",
+    optional: false,
+    ...bounds,
+  });
+  it("words each kind of bound", () => {
+    expect(rangeText(field({ minimum: 2 }))).toBe("2 or more");
+    expect(rangeText(field({ minimum: 0, maximum: 2 }))).toBe("0 to 2");
+    expect(rangeText(field({ kind: "number", exclusiveMinimum: 0, exclusiveMaximum: 1 }))).toBe(
+      "between 0 and 1, exclusive",
+    );
+    expect(rangeText(field({ kind: "number", exclusiveMinimum: 0 }))).toBe("above 0");
+    expect(rangeText(field({}))).toBe("");
+    expect(rangeText(field({ kind: "enum", minimum: 1 }))).toBe("");
   });
 });

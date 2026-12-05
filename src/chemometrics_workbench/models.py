@@ -236,14 +236,20 @@ class MSC(Frozen):
     # but a step has no field to carry one, so a saved pipeline could never
     # express it and the executor could only raise. Re-adding it means adding
     # the spectrum's field too, which is additive and needs no migration.
-    reference: Literal["mean", "median"] = "mean"
+    reference: Literal["mean", "median"] = Field(
+        default="mean", description="Spectrum each one is regressed on: the mean or the median."
+    )
 
 
 class SavitzkyGolay(Frozen):
     kind: Literal["savgol"] = "savgol"
-    window_length: int = Field(gt=2)
-    polyorder: int = Field(ge=0)
-    deriv: int = Field(default=0, ge=0, le=2)
+    window_length: int = Field(gt=2, description="Variables in the window; odd.")
+    polyorder: int = Field(
+        ge=0, description="Degree of the polynomial fitted in the window; below the window."
+    )
+    deriv: int = Field(
+        default=0, ge=0, le=2, description="Derivative taken: 0 smooths, 1 or 2 differentiates."
+    )
 
     @model_validator(mode="after")
     def _valid_window(self) -> Self:
@@ -299,12 +305,17 @@ class Autoscale(Frozen):
 
 class Normalise(Frozen):
     kind: Literal["normalise"] = "normalise"
-    norm: Literal["l1", "l2", "max", "area"] = "l2"
+    norm: Literal["l1", "l2", "max", "area"] = Field(
+        default="l2",
+        description="What each spectrum is divided by: its L1, L2 or max norm, or its sum.",
+    )
 
 
 class BaselineCorrect(Frozen):
     kind: Literal["baseline"] = "baseline"
-    method: Literal["asls", "rubberband", "polynomial"] = "asls"
+    method: Literal["asls", "rubberband", "polynomial"] = Field(
+        default="asls", description="How the baseline is estimated before it is subtracted."
+    )
     order: int | None = Field(
         default=None, ge=0, description="Polynomial order, when method is polynomial."
     )
@@ -314,8 +325,8 @@ class BaselineCorrect(Frozen):
 
 class RangeSelect(Frozen):
     kind: Literal["range_select"] = "range_select"
-    start: float
-    end: float
+    start: float = Field(description="Lower end of the kept range, in axis units, inclusive.")
+    end: float = Field(description="Upper end of the kept range, in axis units, inclusive.")
 
     @model_validator(mode="after")
     def _ordered(self) -> Self:
@@ -335,7 +346,9 @@ class SelectVariables(Frozen):
     """
 
     kind: Literal["select_variables"] = "select_variables"
-    indices: list[int] = Field(min_length=1)
+    indices: list[int] = Field(
+        min_length=1, description="Column positions kept, counted from 0 in this step's input."
+    )
     chosen_by: Literal["vip", "coefficients", "ipls", "cars"] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
@@ -407,40 +420,67 @@ class _Grouped(Frozen):
 
 class TrainTestSplit(_Grouped):
     kind: Literal["train_test"] = "train_test"
-    test_size: float = Field(gt=0, lt=1)
-    seed: int = 42
-    stratify_by: str | None = None
-    group_by: str | None = Field(default=None, exclude_if=_unset)
+    test_size: float = Field(gt=0, lt=1, description="Share of the rows held out for testing.")
+    seed: int = Field(
+        default=42, description="Seeds the random generator, so the same seed gives the same split."
+    )
+    stratify_by: str | None = Field(
+        default=None,
+        description="Metadata column whose levels each keep their share of the held-out rows.",
+    )
+    group_by: str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="Metadata column whose rows stay together, such as one sample's replicates.",
+    )
 
 
 class KFoldSplit(_Grouped):
     kind: Literal["kfold"] = "kfold"
-    n_splits: int = Field(ge=2)
-    shuffle: bool = True
-    seed: int = 42
+    n_splits: int = Field(ge=2, description="Folds; each row is held out in exactly one.")
+    shuffle: bool = Field(
+        default=True, description="Shuffle the rows before folding; off keeps them in file order."
+    )
+    seed: int = Field(
+        default=42, description="Seeds the random generator, so the same seed gives the same split."
+    )
     # Left out of the dump when unset, so a K-fold written before stratification
     # existed (#268) serialises, and therefore hashes into its cache key, as it did.
-    stratify_by: str | None = Field(default=None, exclude_if=_unset)
-    group_by: str | None = Field(default=None, exclude_if=_unset)
+    stratify_by: str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="Metadata column whose levels each keep their share of the held-out rows.",
+    )
+    group_by: str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="Metadata column whose rows stay together, such as one sample's replicates.",
+    )
 
 
 class RepeatedKFoldSplit(Frozen):
     kind: Literal["repeated_kfold"] = "repeated_kfold"
-    n_splits: int = Field(ge=2)
-    n_repeats: int = Field(ge=2)
-    seed: int = 42
+    n_splits: int = Field(ge=2, description="Folds in each repeat.")
+    n_repeats: int = Field(ge=2, description="Times the K-fold is run, each with seed + repeat.")
+    seed: int = Field(default=42, description="Seed of the first repeat; repeat r uses seed + r.")
 
 
 class LeaveOneOut(_Grouped):
     """Leave-one-out, or leave-one-group-out when `group_by` is set (§8.4, §8.8)."""
 
     kind: Literal["loo"] = "loo"
-    group_by: str | None = Field(default=None, exclude_if=_unset)
+    group_by: str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="Metadata column whose rows stay together, such as one sample's replicates.",
+    )
 
 
 class ExternalSet(Frozen):
     kind: Literal["external"] = "external"
-    validation_version_id: UUID
+    validation_version_id: UUID = Field(
+        description="The imported dataset version the model is tested on."
+    )
 
 
 SplitSpec = Annotated[
@@ -456,13 +496,16 @@ class PLSAlgorithm(StrEnum):
 
 class PCASpec(Frozen):
     kind: Literal["pca"] = "pca"
-    n_components: int = Field(ge=1)
+    n_components: int = Field(ge=1, description="Principal components extracted.")
 
 
 class PLSRegressionSpec(Frozen):
     kind: Literal["pls"] = "pls"
     n_components: int = Field(ge=1, description="Latent variables.")
-    algorithm: PLSAlgorithm = PLSAlgorithm.NIPALS
+    algorithm: PLSAlgorithm = Field(
+        default=PLSAlgorithm.NIPALS,
+        description="NIPALS or SIMPLS; for one response they give the same predictions.",
+    )
     target: str = Field(description="Which target column in the dataset is being modelled.")
 
 
@@ -487,7 +530,7 @@ class OPLSDASpec(Frozen):
     n_orthogonal: int = Field(
         default=1, ge=0, description="Orthogonal components, removed before the predictive one."
     )
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class OPLSSpec(Frozen):
@@ -504,7 +547,9 @@ class SVRSpec(Frozen):
     """`svr.md`: epsilon-SVR on principal component scores, as `SVMSpec` for a classifier."""
 
     kind: Literal["svr"] = "svr"
-    kernel: Literal["linear", "rbf"] = "rbf"
+    kernel: Literal["linear", "rbf"] = Field(
+        default="rbf", description="Linear, or a radial basis function for a curved response."
+    )
     C: float = Field(default=1.0, gt=0, description="Penalty on a residual outside the tube.")
     epsilon: float = Field(
         default=0.1, ge=0, description="Half-width of the tube residuals inside cost nothing."
@@ -539,27 +584,29 @@ class ElasticNetSpec(Frozen):
 class SIMCASpec(Frozen):
     kind: Literal["simca"] = "simca"
     n_components: int = Field(ge=1, description="Components in every class's PCA.")
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class LDASpec(Frozen):
     kind: Literal["lda"] = "lda"
     n_components: int = Field(ge=1, description="Principal components the discriminant uses.")
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class KNNSpec(Frozen):
     kind: Literal["knn"] = "knn"
     k: int = Field(ge=1, description="Neighbours that vote.")
     n_components: int = Field(ge=1, description="Principal components distances are taken in.")
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class SVMSpec(Frozen):
     """`svm.md`: a C-SVM on principal component scores, one-vs-one."""
 
     kind: Literal["svm"] = "svm"
-    kernel: Literal["linear", "rbf"] = "rbf"
+    kernel: Literal["linear", "rbf"] = Field(
+        default="rbf", description="Linear, or a radial basis function for curved boundaries."
+    )
     C: float = Field(default=1.0, gt=0, description="Penalty on a margin violation.")
     gamma: float | None = Field(
         default=None,
@@ -567,7 +614,7 @@ class SVMSpec(Frozen):
         description="RBF width. Unset is 1 / (A var(T)), scikit-learn's 'scale'.",
     )
     n_components: int = Field(ge=1, description="Principal components the kernel is taken on.")
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class QDASpec(Frozen):
@@ -578,7 +625,7 @@ class QDASpec(Frozen):
     reg_param: float = Field(
         default=0.0, ge=0, le=1, description="Shrinkage of each class's covariance toward one."
     )
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class LogisticSpec(Frozen):
@@ -588,14 +635,17 @@ class LogisticSpec(Frozen):
     kind: Literal["logistic"] = "logistic"
     C: float = Field(default=1.0, gt=0, description="Inverse strength of the L2 penalty.")
     n_components: int = Field(ge=1, description="Principal components the model is fitted on.")
-    class_column: str
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 class PLSDASpec(Frozen):
     kind: Literal["plsda"] = "plsda"
-    n_components: int = Field(ge=1)
-    algorithm: PLSAlgorithm = PLSAlgorithm.NIPALS
-    class_column: str
+    n_components: int = Field(ge=1, description="Latent variables.")
+    algorithm: PLSAlgorithm = Field(
+        default=PLSAlgorithm.NIPALS,
+        description="NIPALS or SIMPLS; for one response they give the same predictions.",
+    )
+    class_column: str = Field(description="Which metadata column holds the class labels.")
 
 
 EstimatorSpec = Annotated[

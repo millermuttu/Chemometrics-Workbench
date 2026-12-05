@@ -1624,3 +1624,17 @@ def test_each_example_imports_through_the_ordinary_path_with_its_note(client: Te
         assert (version["n_samples"], version["n_variables"]) == shapes[example["name"]]
         assert version["version"] == 1
     assert client.get("/api/examples/nope/data").status_code == 404
+
+
+def test_every_step_parameter_says_what_it_does(client: TestClient) -> None:
+    """#419: the inspector's one-line help comes from the schema, so a step,
+    split or estimator cannot ship a field without a description."""
+    schema = client.get("/api/schema/steps").json()
+    missing = [
+        f"{name}.{field}"
+        for name, definition in schema["$defs"].items()
+        if "kind" in definition.get("properties", {})
+        for field, spec in definition["properties"].items()
+        if field != "kind" and not spec.get("description", "").strip()
+    ]
+    assert missing == []

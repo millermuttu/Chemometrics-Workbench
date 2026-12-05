@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { api } from "@/api/client";
-import { checkBounds, type FieldSpec, type StepSpec } from "@/inspector/schema";
+import { checkBounds, rangeText, type FieldSpec, type StepSpec } from "@/inspector/schema";
 
 /** The typed editor for one node's step, split or estimator spec.
  *
@@ -36,7 +36,7 @@ function Field({
   return (
     <div style={{ padding: "3px 12px" }}>
       <div className="kv" style={{ padding: 0, alignItems: "center" }}>
-        <b title={field.description}>{field.title}</b>
+        <b>{field.title}</b>
         {field.kind === "boolean" ? (
           // #440: a yes or no is a checkbox, not a text field holding "true".
           <input
@@ -94,6 +94,13 @@ function Field({
           />
         )}
       </div>
+      {/* #419: what it does and what it accepts, from the schema. */}
+      {field.description ? (
+        <p className="field-help" style={{ margin: "1px 0 0", fontSize: 10.5, color: "var(--ink3)", lineHeight: 1.35 }}>
+          {field.description}
+          {rangeText(field) ? <span className="mono"> · {rangeText(field)}</span> : null}
+        </p>
+      ) : null}
       {problem ? (
         <p role="alert" style={{ margin: "2px 0 0", fontSize: 10.5, color: "var(--fail)" }}>
           {problem}
