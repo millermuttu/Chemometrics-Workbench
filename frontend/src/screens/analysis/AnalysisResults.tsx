@@ -1,5 +1,5 @@
 import Plotly from "plotly.js-gl2d-dist-min";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   useCoefficients,
@@ -28,6 +28,7 @@ import {
   influenceTraces,
   iplsFigure,
   leverageTraces,
+  markedTrace,
   loadingsTraces,
   outliers,
   predictedTraces,
@@ -44,7 +45,14 @@ import {
   vipFigure,
   outliersFor,
 } from "@/plot/analysis";
-import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme } from "@/plot/theme";
+import {
+  PLOT_CONFIG,
+  ThemeName,
+  axisLayout,
+  baseLayout,
+  readTheme,
+  type PlotTheme,
+} from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
@@ -778,12 +786,31 @@ const RULE_LABELS: Record<OutlierRule, string> = {
   robust: "robust distance",
 };
 
-function Influence({ pca }: { pca: PcaPayload }) {
+/** The samples ticked in Flagged samples and the one hovered there, by
+ * sample id (#435), so both outlier plots can ring them. */
+interface Marked {
+  ticked: Set<string>;
+  hovered: string | null;
+}
+
+function withMarked(
+  traces: ReturnType<typeof influenceTraces>,
+  marked: Marked,
+  theme: PlotTheme,
+) {
+  return [
+    ...traces,
+    markedTrace(traces, marked.ticked, "Ticked", theme.ink),
+    markedTrace(traces, new Set(marked.hovered ? [marked.hovered] : []), "Hovered", theme.ink3),
+  ];
+}
+
+function Influence({ pca, marked }: { pca: PcaPayload; marked: Marked }) {
   // #335: a classifier's samples are measured against their own class's limits.
   const wise = Boolean(pca.outliers?.classwise);
   const host = usePlot(
     (theme) => ({
-      data: influenceTraces(pca, theme),
+      data: withMarked(influenceTraces(pca, theme), marked, theme),
       layout: {
         xaxis: axisLayout(theme, wise ? "T² / own class's limit" : "Hotelling T²"),
         yaxis: axisLayout(theme, wise ? "Q / own class's limit" : "Q (SPE)"),
@@ -791,7 +818,7 @@ function Influence({ pca }: { pca: PcaPayload }) {
         margin: { l: 52, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, marked],
   );
   return (
     <Panel title={wise ? "Influence, by class" : "Influence"} note={`α = ${pca.diagnostics.alpha}`}>
@@ -800,17 +827,17 @@ function Influence({ pca }: { pca: PcaPayload }) {
   );
 }
 
-function LeverageResidual({ pca }: { pca: PcaPayload }) {
+function LeverageResidual({ pca, marked }: { pca: PcaPayload; marked: Marked }) {
   const host = usePlot(
     (theme) => ({
-      data: leverageTraces(pca, theme),
+      data: withMarked(leverageTraces(pca, theme), marked, theme),
       layout: {
         xaxis: axisLayout(theme, "Leverage"),
         yaxis: axisLayout(theme, "Studentised residual"),
         margin: { l: 52, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, marked],
   );
   const caveat = pca.outliers?.caveats.residual ?? pca.outliers?.caveats.leverage;
   return (
@@ -834,15 +861,21 @@ function Flags({
   picked,
   onPick,
   onExcluded,
+  ticked,
+  setTicked,
+  onHover,
 }: {
   pca: PcaPayload;
   picked: number | null;
   onPick: (index: number) => void;
   /** Called once the derived version exists, to run the pipeline on it (#279). */
   onExcluded?: () => void;
+  /** Ticked rows, by dataset row: what an exclusion is made of (#279). Held
+   * by the outlier row so the plots beside it can ring them (#435). */
+  ticked: Set<number>;
+  setTicked: React.Dispatch<React.SetStateAction<Set<number>>>;
+  onHover: (index: number | null) => void;
 }) {
-  // Ticked rows, by dataset row: what an exclusion is made of (#279).
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
   const exclude = useExcludeSamples();
   const block = pca.outliers;
   if (!block) return null;
@@ -859,12 +892,14 @@ function Flags({
       {/* Flagging is the diagnostics' job; leaving a sample out is the user's
           (outliers.md section 1). It writes a derived version, as the dataset
           table's exclusion does, and the pipeline reruns on it. */}
-      {ticked.size > 0 ? (
-        <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--rule2)" }}>
+      {/* #435: always there, so ticking the first row does not move the rest
+          from under the pointer. */}
+      <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--rule2)" }}>
           <button
             type="button"
             className="btn"
-            disabled={exclude.isPending}
+            disabled={exclude.isPending || ticked.size === 0}
+            title={ticked.size === 0 ? "Tick the samples to leave out" : undefined}
             onClick={() =>
               exclude.mutate(
                 {
@@ -881,10 +916,9 @@ function Flags({
               )
             }
           >
-            Exclude {ticked.size} and rerun
+            {ticked.size === 0 ? "Exclude and rerun" : `Exclude ${ticked.size} and rerun`}
           </button>
-        </div>
-      ) : null}
+      </div>
       {exclude.error ? (
         <p role="alert" className="mono" style={{ margin: "4px 12px", fontSize: 10, color: "var(--fail)" }}>
           {exclude.error.message}
@@ -922,6 +956,8 @@ function Flags({
                   tabIndex={0}
                   aria-pressed={picked === sample.index}
                   onClick={() => onPick(sample.index)}
+                  onMouseEnter={() => onHover(sample.index)}
+                  onMouseLeave={() => onHover(null)}
                   onKeyDown={(event) => {
                     if (event.key === "Enter" || event.key === " ") onPick(sample.index);
                   }}
@@ -975,6 +1011,15 @@ function OutlierRow({
 }) {
   const query = useOutliers(nodeId, true);
   const block = outliersFor(pca, query.data);
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const [hovered, setHovered] = useState<number | null>(null);
+  const marked = useMemo<Marked>(
+    () => ({
+      ticked: new Set([...ticked].map((index) => pca.samples[index]?.sample_id ?? "")),
+      hovered: hovered === null ? null : (pca.samples[hovered]?.sample_id ?? null),
+    }),
+    [ticked, hovered, pca],
+  );
   if (!block) {
     return (
       <div data-testid="outliers-row" style={ROW}>
@@ -989,11 +1034,19 @@ function OutlierRow({
   const diagnosed = { ...pca, outliers: block };
   return (
     <div data-testid="outliers-row" style={ROW}>
-      <Influence pca={diagnosed} />
+      <Influence pca={diagnosed} marked={marked} />
       {block.studentised_residuals !== null || block.caveats.residual ? (
-        <LeverageResidual pca={diagnosed} />
+        <LeverageResidual pca={diagnosed} marked={marked} />
       ) : null}
-      <Flags pca={diagnosed} picked={picked} onPick={onPick} onExcluded={onRun} />
+      <Flags
+        pca={diagnosed}
+        picked={picked}
+        onPick={onPick}
+        onExcluded={onRun}
+        ticked={ticked}
+        setTicked={setTicked}
+        onHover={setHovered}
+      />
     </div>
   );
 }

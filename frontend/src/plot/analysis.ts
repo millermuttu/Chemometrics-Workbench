@@ -353,6 +353,41 @@ export function influenceTraces(pca: PcaPayload, theme: PlotTheme) {
   ];
 }
 
+/** A ring over each point whose sample is in `samples` (#435): the samples
+ * ticked in Flagged samples, or the one under the pointer, found by the
+ * sample id every marker trace carries as its text. Drawn as its own trace so
+ * the points keep their flag colour underneath. */
+export function markedTrace(
+  traces: ReturnType<typeof influenceTraces>,
+  samples: Set<string>,
+  name: string,
+  colour: string,
+) {
+  const x: number[] = [];
+  const y: number[] = [];
+  const text: string[] = [];
+  for (const trace of traces as { mode?: string; x: number[]; y: number[]; text?: string[] }[]) {
+    if (trace.mode !== "markers" || !trace.text) continue;
+    trace.text.forEach((id, point) => {
+      if (!samples.has(id)) return;
+      x.push(trace.x[point]);
+      y.push(trace.y[point]);
+      text.push(id);
+    });
+  }
+  return {
+    type: "scattergl",
+    mode: "markers",
+    name,
+    x,
+    y,
+    text,
+    marker: { size: 12, color: "rgba(0,0,0,0)", line: { width: 2, color: colour } },
+    hoverinfo: "skip",
+    showlegend: false,
+  };
+}
+
 /** Leverage against studentised residual (outliers.md sections 2 and 3), for a
  * regression: the limit on each, and every sample named on hover. */
 export function leverageTraces(pca: PcaPayload, theme: PlotTheme) {
