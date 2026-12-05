@@ -1665,7 +1665,8 @@ def put_pipeline(pipeline_id: str, body: PipelineWrite) -> Any:
         raise _fail(
             422,
             "invalid_pipeline",
-            "the pipeline's source node names a dataset version this project does not hold.",
+            "the pipeline's source node names a dataset version this project does not hold. "
+            "Point it at a dataset in the outline, or import the file again.",
         )
 
     # #429: a source moved onto another version keeps every step below it, so
@@ -2158,7 +2159,7 @@ def get_results(node_id: str) -> Any:
         raise _fail(
             404,
             "not_found",
-            f"node {node_id!r} has no fitted result yet.",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
             node_id=node_id,
         )
     return results_payload(result, version, axis=node_axis(pipeline, NodeId(node_id), version))
@@ -2171,7 +2172,10 @@ def get_outliers(node_id: str) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if not diagnosed(result):
         raise _fail(
@@ -2215,7 +2219,10 @@ def _selection_inputs(
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     plsda = result.task == "classification" and result.method == "plsda"
     if not plsda and (result.task != "regression" or result.method not in ("pls", "")):
@@ -2384,7 +2391,10 @@ def get_coefficients(node_id: str) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if result.task != "regression":
         raise _fail(
@@ -2411,7 +2421,10 @@ def get_bootstrap(node_id: str, n_resamples: int = 200, level: float = 0.95, see
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if result.task != "regression" or result.method not in ("pls", "pcr", ""):
         raise _fail(
@@ -2481,7 +2494,10 @@ def get_contributions(node_id: str, sample: int) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     matrix = _stored_fitted_matrix(directory, pipeline, version, node_id)
     if matrix is None:
@@ -2507,7 +2523,10 @@ def _exported(node_id: str) -> dict[str, Any]:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     try:
         raw = read_array(directory, version.array_path)
@@ -2612,7 +2631,10 @@ def save_model(node_id: str, body: ModelSave) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
 
     experiment = read_experiment(directory)
@@ -2916,7 +2938,12 @@ def _runnable() -> tuple[Path, Pipeline, DatasetVersion]:
     pipeline = _current_pipeline(directory)
     version = _current_version(directory, pipeline)
     if version is None:
-        raise _fail(404, "not_found", "the pipeline's dataset is not in this project.")
+        raise _fail(
+            404,
+            "not_found",
+            "the pipeline's dataset is not in this project. Import the file again, or start "
+            "a pipeline on a dataset it does have.",
+        )
     return directory, pipeline, version
 
 

@@ -62,7 +62,7 @@ test("a rule the schema cannot express is answered by the model itself", async (
   await inspector.getByLabel("Window Length").fill("10");
   await expect(inspector.getByRole("button", { name: "Apply and re-run" })).toBeEnabled();
   await inspector.getByRole("button", { name: "Apply and re-run" }).click();
-  await expect(inspector.getByRole("alert")).toHaveText("window_length must be odd");
+  await expect(inspector.getByRole("alert")).toHaveText("window_length must be odd, and 10 is even: use 9 or 11.");
 });
 
 test("an accepted edit recomputes on the one press, and nothing is left dimmed", async ({

@@ -565,7 +565,7 @@ def derive_version(
     path = Path(directory)
     dropped = sorted(set(exclude))
     if not dropped:
-        raise ProjectError("an exclusion names no samples.")
+        raise ProjectError("an exclusion names no samples: tick at least one sample to exclude.")
     outside = [row for row in dropped if not 0 <= row < parent.n_samples]
     if outside:
         raise ProjectError(
@@ -706,7 +706,10 @@ def derive_roles(
         )
     changes = {name: role for name, role in roles.items() if role_of(parent, name) != role}
     if not changes:
-        raise ProjectError("the roles chosen are the roles the columns already have.")
+        raise ProjectError(
+            "the roles chosen are the roles the columns already have: change at least one "
+            "role, or cancel."
+        )
     ids = parent.sample_ids or [f"row {row + 1}" for row in range(parent.n_samples)]
     targets, metadata, chosen = apply_roles(
         parent.targets, parent.metadata_columns, parent.column_roles, ids, changes

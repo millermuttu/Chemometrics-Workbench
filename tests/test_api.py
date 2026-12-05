@@ -1638,3 +1638,110 @@ def test_every_step_parameter_says_what_it_does(client: TestClient) -> None:
         if field != "kind" and not spec.get("description", "").strip()
     ]
     assert missing == []
+
+
+# --------------------------------------------------------------------------
+# #420: each rewritten message, raised through its real path, names the value
+# or thing at fault and says what to change. docs/phase-8/error-messages.md
+# lists them with what they said before.
+
+
+@pytest.mark.parametrize(
+    ("step", "named"),
+    [
+        (
+            {"kind": "savgol", "window_length": 10, "polyorder": 2},
+            "window_length must be odd, and 10 is even: use 9 or 11.",
+        ),
+        (
+            {"kind": "moving_average", "window_length": 6},
+            "window_length must be odd, and 6 is even: use 5 or 7.",
+        ),
+        (
+            {"kind": "savgol", "window_length": 5, "polyorder": 5},
+            "and 5 is not below 5: lower polyorder, or widen the window.",
+        ),
+        (
+            {"kind": "savgol", "window_length": 11, "polyorder": 1, "deriv": 2},
+            "derivative 2 needs polyorder 2 or more, and it is 1.",
+        ),
+        (
+            {"kind": "range_select", "start": 1000, "end": 900},
+            "1000 is not below 900: swap them, or widen the range.",
+        ),
+        (
+            {"kind": "select_variables", "indices": [-1, 3]},
+            "counted from 0, so -1 is not one.",
+        ),
+    ],
+)
+def test_a_refused_step_names_the_value_and_the_way_out(
+    client: TestClient, step: dict[str, Any], named: str
+) -> None:
+    errors = client.post("/api/steps/validate", json=step).json()["errors"]
+    assert any(named in error["message"] for error in errors), errors
+
+
+def test_a_refused_pipeline_names_the_node_and_the_way_out(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    source = next(node for node in nodes if node["type"] == "source")
+    step = {
+        "id": "centre",
+        "type": "preprocess",
+        "inputs": [source["id"]],
+        "step": {"kind": "mean_centre"},
+    }
+
+    twice = client.put("/api/pipelines/current", json={"nodes": [source, step, step]})
+    assert twice.status_code == 422
+    assert (
+        "'centre' appears more than once: rename or remove the copy"
+        in twice.json()["error"]["message"]
+    )
+
+    gone = client.put(
+        "/api/pipelines/current", json={"nodes": [{**source, "version_id": str(uuid4())}]}
+    )
+    assert gone.status_code == 422
+    assert (
+        "Point it at a dataset in the outline, or import the file again."
+        in gone.json()["error"]["message"]
+    )
+
+
+def test_a_result_asked_of_an_unrun_node_says_to_run_it(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    source = next(node for node in nodes if node["type"] == "source")
+    pca = {
+        "id": "pca_new",
+        "type": "estimator",
+        "inputs": [source["id"]],
+        "spec": {"kind": "pca", "n_components": 2},
+    }
+    assert client.put("/api/pipelines/current", json={"nodes": [source, pca]}).status_code == 200
+    response = client.get("/api/results/pca_new/coefficients")
+    assert response.status_code == 404
+    assert response.json()["error"]["message"] == (
+        "node 'pca_new' has no fitted result yet. Run the pipeline."
+    )
+
+
+def test_a_refused_exclusion_or_role_change_says_what_to_do(client: TestClient) -> None:
+    entry = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    empty = client.post(
+        f"/api/datasets/{entry['dataset']['dataset_id']}/versions",
+        json={"from_version_id": entry["versions"][0]["version_id"], "exclude": []},
+    )
+    assert "tick at least one sample to exclude" in empty.json()["error"]["message"]
+
+    dataset_id, parent = _coded(client)
+    same = client.post(
+        f"/api/datasets/{dataset_id}/roles",
+        json={
+            "from_version_id": parent["version_id"],
+            "roles": {"fat": "target", "batch": "class"},
+        },
+    )
+    assert "change at least one role, or cancel" in same.json()["error"]["message"]
