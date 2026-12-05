@@ -1,3 +1,5 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -277,4 +279,36 @@ test("a connector dropped near the bottom opens a menu that fits", async ({ page
   const box = (await last.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   await last.click({ trial: true, timeout: 2_000 });
+});
+
+test("an empty project opens either example, with its licence beside it (#418)", async ({ page }) => {
+  // Each in a project of its own, so this project stays as the tests above
+  // leave it; the server is put back on it afterwards.
+  test.setTimeout(120_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const json = { ...auth, "Content-Type": "application/json" };
+  const first = (await (await page.request.get("/api/projects", { headers: auth })).json())[0];
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const folders: string[] = [];
+  try {
+    for (const [title, dataset, licence] of [
+      ["Tecator meat, NIR", /^tecator/, /Tecator's permission/],
+      ["Quadram minced meat, mid-IR", /^meat/, /CC0-1\.0/],
+    ] as const) {
+      const folder = await mkdtemp(path.join(tmpdir(), "cw-example-"));
+      folders.push(folder);
+      const made = await page.request.post("/api/projects", { headers: json, data: { path: folder, name: "example" } });
+      expect(made.status()).toBe(201);
+      await page.goto("/?token=e2e-token");
+      await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
+      const examples = page.getByRole("region", { name: "Or open an example" });
+      await expect(examples).toContainText(licence);
+      await examples.getByRole("button", { name: `Open ${title}` }).click();
+      await expect(outline.getByRole("button", { name: dataset }).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("tab", { name: dataset })).toBeVisible();
+    }
+  } finally {
+    await page.request.post("/api/projects/open", { headers: json, data: { path: first.directory } });
+    for (const folder of folders) await rm(folder, { recursive: true, force: true });
+  }
 });

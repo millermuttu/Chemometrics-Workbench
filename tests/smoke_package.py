@@ -11,7 +11,9 @@ drives it (#233).
    the launch URL it prints.
 3. Load the page, import Tecator, run mean centring and a two-component PCA,
    and check 240 x 2 finite scores come back.
-4. Print the unpacked size, which CI records beside the packed one.
+4. Find both example datasets (#418) in the bundle, with their notes, and
+   check the running app serves them as the docs' own files.
+5. Print the unpacked size, which CI records beside the packed one.
 
 It exits 0 when every step holds and 1 otherwise.
 """
@@ -31,6 +33,10 @@ import httpx
 from tests.seed_e2e import tecator_csv
 
 FORBIDDEN = ("sklearn", "chemotools")
+#: #418: what "Open an example" imports, and the notes their licences ask to
+#: travel with them.
+EXAMPLES = ("tecator.csv", "tecator-permission.txt", "meat.csv", "meat-source.md")
+DOCS = Path(__file__).parents[1] / "docs" / "examples"
 
 
 def executable(bundle: Path) -> Path:
@@ -45,6 +51,11 @@ def size_mb(bundle: Path) -> float:
     return (
         sum(p.stat().st_size for p in bundle.rglob("*") if p.is_file() and not p.is_symlink()) / 1e6
     )
+
+
+def missing_examples(bundle: Path) -> list[str]:
+    present = {path.name for path in bundle.rglob("*") if path.parent.name == "examples"}
+    return [name for name in EXAMPLES if name not in present]
 
 
 def launch_url(process: subprocess.Popen[str], timeout: float = 120.0) -> str:
@@ -118,6 +129,10 @@ def drive(url: str) -> list[list[float]]:
             job = ok(client.get(f"/jobs/{job['job_id']}"))
         if job["status"] != "succeeded":
             raise RuntimeError(f"the run ended {job['status']}: {job.get('message')}")
+        for name, file in (("tecator", "tecator.csv"), ("meat", "meat.csv")):
+            served = client.get(f"/examples/{name}/data")
+            if served.status_code != 200 or served.content != (DOCS / file).read_bytes():
+                raise RuntimeError(f"the {name} example was not served: {served.status_code}")
         return ok(client.get("/results/pca"))["scores"]  # type: ignore[no-any-return]
 
 
@@ -126,6 +141,10 @@ def main(argv: list[str]) -> int:
     bad = forbidden(bundle)
     if bad:
         print(f"FAIL: the bundle carries development dependencies: {bad}")
+        return 1
+    absent = missing_examples(bundle)
+    if absent:
+        print(f"FAIL: the bundle lacks the example files {absent}")
         return 1
     with tempfile.TemporaryDirectory() as root:
         env = {
@@ -154,7 +173,8 @@ def main(argv: list[str]) -> int:
         if not (Path(root) / "projects" / "default").is_dir():
             print("FAIL: the default project was not created")
             return 1
-    print(f"OK: {url.split('/?')[0]} served a 240 x 2 PCA; unpacked {size_mb(bundle):.0f} MB")
+    served = url.split("/?")[0]
+    print(f"OK: {served} served a 240 x 2 PCA and both examples; unpacked {size_mb(bundle):.0f} MB")
     return 0
 
 

@@ -739,7 +739,7 @@ export function Shell() {
           ) : null}
 
           {projects.isError ? null : noDatasets && !activeTab ? (
-            <EmptyProject onImport={openImport} />
+            <EmptyProject onImport={openImport} onImported={imported} />
           ) : state.splitId ? (
             <div className="split">
               <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
