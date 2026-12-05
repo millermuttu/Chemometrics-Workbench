@@ -308,9 +308,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test on a PLS-DA result finds one legend entry per class in Scores, a legend in Loadings, and the cross-validated confusion table visible without scrolling"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/436_plot-legends. uv run pytest 1067 passed (test_api 'a number-coded class is made a class and a classifier runs on it' now asserts observed_class [0,1,0,1,0,1,0,1]); ruff check, ruff format --check, mypy clean. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 190 passed (scoresTraces: within/beyond split, by-class colours, outline width on beyond-limit samples); pnpm build built. analysis.spec.ts 'a PLS-DA's scores are coloured by class with a legend, and CV confusion opens first (#436)' finds one legend entry per class in Scores, every sample in exactly one class trace, two legend entries in Loadings, and confusion-cross_validation in view and inside the unscrolled panel; fails with src/ and frontend/src stashed (Scores .legend not visible). Full playwright suite 124 passed, 2 failed (inspector.spec.ts k-fold grouped, empty.spec.ts MAT-file preview), both passed on --last-failed: #451, commented there.",
+      "notes": "The classification payload gains observed_class (each calibration row's class code, from the version's class column; project._label renamed class_label and exported). scoresTraces replaces scoresTrace: per class for a classifier with beyond-limit samples outlined in --stale, otherwise within/beyond T² limit entries. Scores and Loadings (when more than one component) show a shared horizontal legend; Confusion orders cross-validated, held out, calibration."
     },
     {
       "id": "spectra-both-axes",

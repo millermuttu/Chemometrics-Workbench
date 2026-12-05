@@ -78,6 +78,7 @@ __all__ = [
     "ProjectError",
     "add_dataset",
     "apply_roles",
+    "class_label",
     "config_dir",
     "create_project",
     "delete_experiment",
@@ -633,7 +634,7 @@ def read_role(
     return "class" if len(set(metadata[column])) >= 2 else "group"
 
 
-def _label(value: float) -> str:
+def class_label(value: float) -> str:
     """A reference value written as a class label: `1.0` is the class `1`."""
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
@@ -673,7 +674,7 @@ def apply_roles(
             del metadata[name]
             chosen.pop(name, None)
         else:
-            labels = metadata.get(name) or [_label(value) for value in targets.pop(name)]
+            labels = metadata.get(name) or [class_label(value) for value in targets.pop(name)]
             if role == "class" and len(set(labels)) < 2:
                 raise ProjectError(
                     f"{name!r} cannot be a class: it has one value ({labels[0]!r} on every "
