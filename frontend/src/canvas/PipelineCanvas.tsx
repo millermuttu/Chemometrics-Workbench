@@ -11,7 +11,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api } from "@/api/client";
 import type { PipelineNode } from "@/api/queries";
-import { usePipeline, usePipelineState, useSaveLayout, useSavePipeline } from "@/api/queries";
+import {
+  useDatasets,
+  usePipeline,
+  usePipelineState,
+  useProjects,
+  useSaveLayout,
+  useSavePipeline,
+} from "@/api/queries";
 import { grouped, stepMenu } from "@/canvas/catalogue";
 import { NodeCard } from "@/canvas/NodeCard";
 import { StepList, Unavailable } from "@/canvas/StepList";
@@ -118,6 +125,7 @@ export function PipelineCanvas({
   classColumns?: string[];
 }) {
   const pipeline = usePipeline();
+  const datasets = useDatasets(useProjects().data?.[0]?.project_id).data;
   const state = usePipelineState();
   const save = useSavePipeline();
   const [steps, setSteps] = useState<DraftStep[]>([]);
@@ -187,7 +195,7 @@ export function PipelineCanvas({
       nodes: toNodes(
         { ...pipeline.data, nodes },
         state.data,
-        nodeLabel,
+        (node) => nodeLabel(node, datasets),
         (id) => edit(() => remove(nodes, id)),
         onCompare && {
           ids: picked,
@@ -209,7 +217,7 @@ export function PipelineCanvas({
     const lowest = Math.max(...committed.nodes.map((node) => node.position.y), 0);
     const draft = draftGraph(steps, { x: 40, y: lowest + 150 });
     return { nodes: [...committed.nodes, ...draft.nodes], edges: [...committed.edges, ...draft.edges] };
-  }, [pipeline.data, state.data, steps, nodes, picked, onCompare, pick, moved]);
+  }, [pipeline.data, state.data, steps, nodes, picked, onCompare, pick, moved, datasets]);
 
   // The `fitView` prop fits once, on mount, so steps added after it walked off
   // the edge (#258). Refit when a node comes or goes; a refetch or a drag keeps

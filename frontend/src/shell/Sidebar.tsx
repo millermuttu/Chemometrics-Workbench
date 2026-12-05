@@ -4,6 +4,7 @@ import {
   useModels,
   usePipeline,
   usePipelineState,
+  type DatasetEntry,
   type ExperimentRow,
   type ModelRow,
   type PipelineNode,
@@ -68,7 +69,7 @@ function Head({ label, note }: { label: string; note?: string }) {
 
 /** "SNV", "SG d1 w11", "K-fold 10 · seed 42" - what the artboard's outline
  * shows. A node reads as what it does, not as its id or its node type. */
-export function nodeLabel(node: PipelineNode): string {
+export function nodeLabel(node: PipelineNode, datasets?: DatasetEntry[]): string {
   const step = node.step as Record<string, number | string> | undefined;
   const spec = node.spec as Record<string, number | string> | undefined;
   switch (step?.kind ?? spec?.kind ?? node.type) {
@@ -145,8 +146,14 @@ export function nodeLabel(node: PipelineNode): string {
       return `SIMCA ${spec?.n_components} PC · ${spec?.class_column}`;
     case "plsda":
       return `PLS-DA ${spec?.n_components} LV · ${spec?.class_column}`;
-    case "source":
-      return "Source";
+    case "source": {
+      // #429: which data the recipe reads, as the outline names it.
+      const entry = datasets?.find((candidate) =>
+        candidate.versions.some((version) => version.version_id === node.version_id),
+      );
+      const version = entry?.versions.find((candidate) => candidate.version_id === node.version_id);
+      return entry && version ? `Source · ${entry.dataset.name} v${version.version}` : "Source";
+    }
     default:
       return node.id;
   }
@@ -223,7 +230,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             <Row
               key={node.id}
               icon={<NodeIcon />}
-              label={nodeLabel(node)}
+              label={nodeLabel(node, datasets.data)}
               dim={state && state !== "complete" ? state : node.id}
               depth={node.type === "source" ? 26 : 34}
               selected={activeId === node.id}
@@ -232,7 +239,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                   {
                     id: node.id,
                     kind: node.type === "estimator" ? "results" : "spectra",
-                    title: nodeLabel(node),
+                    title: nodeLabel(node, datasets.data),
                   },
                   transient,
                 )

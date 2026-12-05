@@ -963,6 +963,41 @@ def test_a_step_below_an_estimator_is_refused_where_it_is_written(client: TestCl
         assert "node 'snv' takes its input from 'pca', which is an estimator" in error["message"]
 
 
+def test_the_source_moves_between_datasets_and_a_missing_column_is_refused_by_name(
+    client: TestClient,
+) -> None:
+    """#429: the Source is pointed at another dataset by writing its version."""
+    first = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    second = client.post("/api/import", files=upload("tecator_subset_eu.csv")).json()
+    bare = client.post("/api/import", files=upload("spectra_whitespace.txt")).json()
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    assert nodes[0]["version_id"] == first["versions"][0]["version_id"]
+    nodes.append(
+        {
+            "id": "pls",
+            "type": "estimator",
+            "inputs": ["source"],
+            "spec": {"kind": "pls", "n_components": 2, "target": "fat"},
+        }
+    )
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+
+    nodes[0]["version_id"] = second["versions"][0]["version_id"]
+    moved = client.put("/api/pipelines/current", json={"nodes": nodes})
+    assert moved.status_code == 200
+    assert moved.json()["nodes"][0]["version_id"] == second["versions"][0]["version_id"]
+
+    nodes[0]["version_id"] = bare["versions"][0]["version_id"]
+    refused = client.put("/api/pipelines/current", json={"nodes": nodes})
+    assert refused.status_code == 422
+    error = refused.json()["error"]
+    assert error["code"] == "invalid_pipeline"
+    assert "no column 'fat', which step 'pls' uses" in error["message"]
+    # Nothing was written: the pipeline is still on the dataset that has it.
+    kept = client.get("/api/pipelines/current").json()["nodes"][0]
+    assert kept["version_id"] == second["versions"][0]["version_id"]
+
+
 # --------------------------------------------------------------------------
 # column roles (#371): a derived version, and the pipeline moved onto it
 # --------------------------------------------------------------------------
