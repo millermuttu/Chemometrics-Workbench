@@ -141,9 +141,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test sets each of the five, reloads and finds them as left; a stored tab for a deleted node does not reopen"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-05, feature/413_remember-layout. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed, including tabs.test.ts 'restoring after a reload (#413)' (restorable keeps pipeline/results/compare/dataset/lineage/model tabs that exist, drops gone ones and the import tab, moves focus when the active tab has gone); pnpm build built; pnpm exec playwright test 117 passed (5.6m). shell.spec.ts 'the layout and theme are as left after a reload' drags both panels, opens two tabs, picks dark, reloads and finds theme, both widths, both tabs and the active tab as left; collapses both panels, reloads and finds them collapsed; plants a stored results tab for a node the pipeline lacks, reloads, and it is not reopened. With src/ stashed it fails: Expected pattern /\\bt-dark\\b/, Received 'app t-light'.",
+      "notes": "localStorage keys cw:<project_id>:{tabs,sidebar-width,inspector-width,sidebar-collapsed,inspector-collapsed}; the theme is cw:theme, the user's rather than a project's, written only when picked so prefers-color-scheme decides until then. Widths clamped to the current min/max on load. Tabs are restored once datasets, pipeline, runs and models have loaded, and written only after that, so the empty start never overwrites them. The canvas layout stays server-side."
     },
     {
       "id": "delete-items",

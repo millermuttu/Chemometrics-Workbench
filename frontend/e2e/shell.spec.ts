@@ -208,3 +208,61 @@ test("one read that fails at the network is tried again, not reported as a dead 
   expect(failed).toBe(true);
   await expect(page.getByText("The workbench server is not answering")).toHaveCount(0);
 });
+
+/** #413: theme, both widths, both collapsed states and the open tabs survive a
+ * reload; a stored tab whose node has gone does not come back. */
+test("the layout and theme are as left after a reload", async ({ page }) => {
+  await open(page);
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const width = async (panel: string) =>
+    Math.round((await page.locator(panel).first().boundingBox())?.width ?? -1);
+  const drag = async (grip: string, delta: number) => {
+    const box = (await page.getByRole("separator", { name: grip }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await drag("Resize outline", 80);
+  await drag("Resize inspector", -60);
+  const side = await width(".side");
+  const insp = await width(".insp");
+  expect(side).toBeGreaterThan(248);
+  expect(insp).toBeGreaterThan(292);
+  await outline.getByRole("button", { name: /^SNV/ }).first().dblclick();
+  await outline.getByRole("button", { name: /MSC/ }).first().dblclick();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  expect(tabs.length).toBe(2);
+
+  await page.reload();
+  await expect(page.locator(".app")).toHaveClass(/\bt-dark\b/);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  expect(await page.getByRole("tab").allInnerTexts()).toEqual(tabs);
+  await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+  expect(await width(".side")).toBe(side);
+  expect(await width(".insp")).toBe(insp);
+
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
+  await expect(page.locator(".side.rail")).toHaveCount(1);
+  await expect(page.locator(".insp.rail")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.locator(".side.rail")).toHaveCount(1);
+  await expect(page.locator(".insp.rail")).toHaveCount(1);
+
+  // A tab for a node the pipeline no longer has, as a deletion elsewhere
+  // would leave it: dropped, and the rest still open.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.endsWith(":tabs"))!;
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    stored.tabs.push({ id: "deleted_node", kind: "results", title: "PLS 9 LV · gone", transient: false });
+    stored.activeId = "deleted_node";
+    localStorage.setItem(key, JSON.stringify(stored));
+  });
+  await page.reload();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /gone/ })).toHaveCount(0);
+});
