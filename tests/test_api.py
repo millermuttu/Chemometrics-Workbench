@@ -1600,3 +1600,27 @@ def test_the_folder_browser_lists_directories_and_marks_projects(
     assert ".hidden" not in names and "file.txt" not in names
     missing = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nope")})
     assert missing.status_code == 422
+
+
+def test_each_example_imports_through_the_ordinary_path_with_its_note(client: TestClient) -> None:
+    """#418: the bundled examples are the docs' files, byte for byte, and each
+    imports through `POST /import` into an ordinary versioned dataset."""
+    root = Path(__file__).parents[1]
+    listed = client.get("/api/examples").json()
+    assert [example["name"] for example in listed] == ["tecator", "meat"]
+    shapes = {"tecator": (240, 100), "meat": (60, 448)}
+    for example in listed:
+        data = client.get(f"/api/examples/{example['name']}/data")
+        assert data.status_code == 200
+        assert data.content == (root / "docs" / "examples" / example["file"]).read_bytes()
+        note = client.get(f"/api/examples/{example['name']}/note")
+        assert note.content == (root / "docs" / "examples" / example["note"]).read_bytes()
+        assert example["licence"]
+
+        entry = client.post(
+            "/api/import", files={"file": (example["file"], data.content, "text/csv")}
+        ).json()
+        version = entry["versions"][0]
+        assert (version["n_samples"], version["n_variables"]) == shapes[example["name"]]
+        assert version["version"] == 1
+    assert client.get("/api/examples/nope/data").status_code == 404

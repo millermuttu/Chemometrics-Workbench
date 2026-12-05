@@ -61,7 +61,7 @@ from typing import Annotated, Any, Literal, get_args
 
 import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
@@ -450,6 +450,45 @@ def import_preview(
     shown = len(payload["head"]["rows"][0]) if payload["head"]["rows"] else 0
     payload["head"]["axis"] = [float(value) for value in imported.axis.values[:shown]]
     return payload
+
+
+EXAMPLES_DIR = Path(__file__).parent / "data" / "examples"
+#: #418: the datasets a new project can open, each with the note its licence
+#: asks to travel with it. Bundled in the package, so the built app has them.
+EXAMPLES: dict[str, dict[str, str]] = {
+    "tecator": {
+        "title": "Tecator meat, NIR",
+        "file": "tecator.csv",
+        "description": "240 samples, 100 wavelengths 850-1050 nm; fat, moisture and protein.",
+        "licence": "Redistributed with Tecator's permission: name the instrument and the company "
+        "(Tecator) in a publication that uses it.",
+        "note": "tecator-permission.txt",
+    },
+    "meat": {
+        "title": "Quadram minced meat, mid-IR",
+        "file": "meat.csv",
+        "description": "60 samples, 448 points 1005-1868 cm-1; chicken, pork or turkey.",
+        "licence": "Quadram Institute, CC0-1.0 (public domain).",
+        "note": "meat-source.md",
+    },
+}
+
+
+@router.get("/examples")
+def list_examples() -> list[dict[str, str]]:
+    """The example datasets an empty project offers (#418)."""
+    return [{"name": name, **example} for name, example in EXAMPLES.items()]
+
+
+@router.get("/examples/{name}/{kind}")
+def get_example(name: str, kind: Literal["data", "note"]) -> FileResponse:
+    """An example's CSV, imported through `POST /import` like any file, or the
+    note its licence asks to travel with it."""
+    example = EXAMPLES.get(name)
+    if example is None:
+        raise _fail(404, "not_found", f"no example {name!r}.")
+    filename = example["file" if kind == "data" else "note"]
+    return FileResponse(EXAMPLES_DIR / filename, filename=filename, media_type="text/plain")
 
 
 @router.post("/import")

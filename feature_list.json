@@ -441,9 +441,9 @@
         "an e2e test opens each example from an empty project and finds the dataset in the sidebar",
         "uv run python -m tests.smoke_package finds both files in the built application"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-06, feature/418_example-dataset. uv run pytest 1068 passed; ruff check, ruff format --check, mypy clean. tests/test_api.py 'each example imports through the ordinary path' lists tecator and meat, finds each served file and note byte-identical to docs/examples/, and imports each through POST /import into a version-1 dataset of 240 x 100 and 60 x 448; fails with api.py stashed. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 196 passed; pnpm build built. empty.spec.ts '#418' creates a fresh project per example, finds the licence text beside each choice, clicks 'Open Tecator meat, NIR' and 'Open Quadram minced meat, mid-IR', and finds the dataset in the outline and its tab open; fails with frontend/src stashed. seeded, empty and walkthrough: 115 passed, 1 failed (inspector.spec.ts k-fold group-by, passed on --last-failed; #451 commented). uv run pyinstaller packaging/workbench.spec, then uv run python -m tests.smoke_package dist/ChemometricsWorkbench: 'OK: … served a 240 x 2 PCA and both examples; unpacked 183 MB' - it now fails when the bundle lacks any of the four example files or the running app does not serve both CSVs as the docs' bytes.",
+      "notes": "The four files are copied into src/chemometrics_workbench/data/examples/, which collect_data_files already bundles; test_api checks they stay byte-identical to docs/examples/. GET /api/examples lists them with their licence line; GET /api/examples/{name}/data and /note serve the files. The empty project fetches the CSV and posts it to /import like any file, then opens the dataset."
     },
     {
       "id": "parameter-help",
