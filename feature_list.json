@@ -73,8 +73,24 @@
       "notes": "From the usability audit, docs/phase-8/usability-audit.md."
     },
     {
-      "id": "source-dataset",
+      "id": "stale-outliers",
       "priority": 4,
+      "area": "frontend",
+      "issue": 442,
+      "title": "Excluding a flagged sample cannot blank the app: an outlier block is used only with its own result",
+      "depends_on": [],
+      "user_visible_behavior": "After Exclude and rerun, the outlier row shows its loading state until the new outlier block arrives, instead of the whole page going blank.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green; analysis.test.ts feeds a 30-row block with a 29-sample result and gets no block",
+        "pnpm exec playwright test e2e/walkthrough.spec.ts - passes"
+      ],
+      "status": "passing",
+      "evidence": "2026-12-05, fix/442_stale-outliers. Found on #428's branch: the full suite failed walkthrough.spec.ts 'a flagged sample is excluded...' with a blank page; the trace's pageError was 'TypeError: Cannot read properties of undefined (reading 'index')' from the Flagged samples table. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 187 passed (19 files), including analysis.test.ts 'uses an outlier block only for the result it was computed on (#442)', which fails before the change (outliersFor is not a function); pnpm build built; pnpm exec playwright test e2e/walkthrough.spec.ts e2e/analysis.spec.ts 38 passed (2.1m).",
+      "notes": "A race: it passed on dev and failed on #428's branch, whose redraw timing differs. The e2e run on dev cannot force it, so the unit test is the regression guard."
+    },
+    {
+      "id": "source-dataset",
+      "priority": 5,
       "area": "fullstack",
       "issue": 429,
       "title": "The Source node names its dataset and can be pointed at another one",
@@ -93,7 +109,7 @@
     },
     {
       "id": "theme-icon",
-      "priority": 5,
+      "priority": 6,
       "area": "frontend",
       "issue": 412,
       "title": "Theme toggle as a sun/moon icon",
@@ -112,7 +128,7 @@
     },
     {
       "id": "remember-layout",
-      "priority": 6,
+      "priority": 7,
       "area": "frontend",
       "issue": 413,
       "title": "Remember the layout and theme across reloads",
@@ -131,7 +147,7 @@
     },
     {
       "id": "delete-items",
-      "priority": 7,
+      "priority": 8,
       "area": "fullstack",
       "issue": 414,
       "title": "Delete experiments, models and dataset versions; rename experiments",
@@ -151,7 +167,7 @@
     },
     {
       "id": "project-switcher",
-      "priority": 8,
+      "priority": 9,
       "area": "fullstack",
       "issue": 415,
       "title": "Workbench dropdown: switch, create and open projects in place",
@@ -171,7 +187,7 @@
     },
     {
       "id": "stale-labels",
-      "priority": 9,
+      "priority": 10,
       "area": "frontend",
       "issue": 430,
       "title": "Node labels stay current after Apply, and a saved model takes the current name",
@@ -189,7 +205,7 @@
     },
     {
       "id": "not-run-state",
-      "priority": 10,
+      "priority": 11,
       "area": "frontend",
       "issue": 431,
       "title": "A node that has not run shows a neutral state",
@@ -207,7 +223,7 @@
     },
     {
       "id": "run-button-state",
-      "priority": 11,
+      "priority": 12,
       "area": "frontend",
       "issue": 432,
       "title": "Run pipeline disabled with a reason when there is nothing to run; stale banners clear",
@@ -225,7 +241,7 @@
     },
     {
       "id": "import-preview-roles",
-      "priority": 12,
+      "priority": 13,
       "area": "fullstack",
       "issue": 433,
       "title": "Import preview shows and sets column roles",
@@ -244,7 +260,7 @@
     },
     {
       "id": "run-identity",
-      "priority": 13,
+      "priority": 14,
       "area": "frontend",
       "issue": 434,
       "title": "Run views name runs and their metrics",
@@ -262,7 +278,7 @@
     },
     {
       "id": "flagged-samples",
-      "priority": 14,
+      "priority": 15,
       "area": "frontend",
       "issue": 435,
       "title": "Flagged samples: no row shift; ticked samples marked in plots",
@@ -280,7 +296,7 @@
     },
     {
       "id": "plot-legends",
-      "priority": 15,
+      "priority": 16,
       "area": "frontend",
       "issue": 436,
       "title": "Plot legends, and classification scores coloured by class",
@@ -298,7 +314,7 @@
     },
     {
       "id": "spectra-both-axes",
-      "priority": 16,
+      "priority": 17,
       "area": "frontend",
       "issue": 437,
       "title": "Spectra view: raw and processed on their own axes",
@@ -316,7 +332,7 @@
     },
     {
       "id": "canvas-unsaved",
-      "priority": 17,
+      "priority": 18,
       "area": "frontend",
       "issue": 438,
       "title": "Canvas shows unsaved changes and confirms a removed node",
@@ -335,7 +351,7 @@
     },
     {
       "id": "tuning-curve-pick",
-      "priority": 18,
+      "priority": 19,
       "area": "fullstack",
       "issue": 439,
       "title": "The RMSECV curve keeps its range and sets the component count on click",
@@ -354,7 +370,7 @@
     },
     {
       "id": "formatting",
-      "priority": 19,
+      "priority": 20,
       "area": "frontend",
       "issue": 440,
       "title": "Number and field formatting",
@@ -372,7 +388,7 @@
     },
     {
       "id": "shortcuts",
-      "priority": 20,
+      "priority": 21,
       "area": "frontend",
       "issue": 416,
       "title": "Keyboard shortcuts and a ? overlay",
@@ -392,7 +408,7 @@
     },
     {
       "id": "run-notices",
-      "priority": 21,
+      "priority": 22,
       "area": "frontend",
       "issue": 417,
       "title": "A notice when a run finishes or fails",
@@ -411,7 +427,7 @@
     },
     {
       "id": "example-dataset",
-      "priority": 22,
+      "priority": 23,
       "area": "fullstack",
       "issue": 418,
       "title": "Open an example dataset from the empty project",
@@ -431,7 +447,7 @@
     },
     {
       "id": "parameter-help",
-      "priority": 23,
+      "priority": 24,
       "area": "fullstack",
       "issue": 419,
       "title": "One-line help on every inspector parameter",
@@ -451,7 +467,7 @@
     },
     {
       "id": "error-messages",
-      "priority": 24,
+      "priority": 25,
       "area": "fullstack",
       "issue": 420,
       "title": "Error messages name what failed and what to do",
@@ -470,7 +486,7 @@
     },
     {
       "id": "accessibility",
-      "priority": 25,
+      "priority": 26,
       "area": "frontend",
       "issue": 421,
       "title": "Accessibility pass: focus, labels, contrast",
@@ -490,7 +506,7 @@
     },
     {
       "id": "design-questions",
-      "priority": 26,
+      "priority": 27,
       "area": "docs",
       "issue": 422,
       "title": "Settle the design brief's open questions",
@@ -508,7 +524,7 @@
     },
     {
       "id": "docs-phase-8",
-      "priority": 27,
+      "priority": 28,
       "area": "docs",
       "issue": 423,
       "title": "Phase 8 docs: projects, deleting, shortcuts",
@@ -529,7 +545,7 @@
     },
     {
       "id": "phase-8-exit-run",
-      "priority": 28,
+      "priority": 29,
       "area": "release",
       "issue": 424,
       "title": "Phase 8 exit run",
@@ -573,7 +589,7 @@
     },
     {
       "id": "signed-packages",
-      "priority": 29,
+      "priority": 30,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",

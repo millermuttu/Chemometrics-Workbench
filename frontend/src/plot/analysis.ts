@@ -585,3 +585,20 @@ function classwiseInfluenceTraces(
     }),
   ];
 }
+
+/** The outlier block, if it is the one for this result (#442).
+ *
+ * The block comes from its own request, so after an exclusion the tab can
+ * hold the new result and the old block for a moment: rows that no longer
+ * line up, and a flag past the last sample. That pair is not drawn. */
+export function outliersFor(
+  pca: PcaPayload,
+  block: PcaPayload["outliers"],
+): PcaPayload["outliers"] {
+  if (!block) return undefined;
+  const n = pca.samples.length;
+  const rows = block.leverage ?? block.robust_distance ?? block.classwise?.t2;
+  if (rows && rows.length !== n) return undefined;
+  if (block.flags.some((flag) => flag.index >= n)) return undefined;
+  return block;
+}

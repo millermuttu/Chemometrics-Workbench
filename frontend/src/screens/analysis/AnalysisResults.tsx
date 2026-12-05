@@ -42,6 +42,7 @@ import {
   permutationFigure,
   varianceFigure,
   vipFigure,
+  outliersFor,
 } from "@/plot/analysis";
 import { PLOT_CONFIG, axisLayout, baseLayout, readTheme } from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
@@ -963,7 +964,8 @@ function OutlierRow({
   onRun?: () => void;
 }) {
   const query = useOutliers(nodeId, true);
-  if (!query.data) {
+  const block = outliersFor(pca, query.data);
+  if (!block) {
     return (
       <div data-testid="outliers-row" style={ROW}>
         <Panel title="Outliers">
@@ -974,11 +976,11 @@ function OutlierRow({
       </div>
     );
   }
-  const diagnosed = { ...pca, outliers: query.data };
+  const diagnosed = { ...pca, outliers: block };
   return (
     <div data-testid="outliers-row" style={ROW}>
       <Influence pca={diagnosed} />
-      {query.data.studentised_residuals !== null || query.data.caveats.residual ? (
+      {block.studentised_residuals !== null || block.caveats.residual ? (
         <LeverageResidual pca={diagnosed} />
       ) : null}
       <Flags pca={diagnosed} picked={picked} onPick={onPick} onExcluded={onRun} />

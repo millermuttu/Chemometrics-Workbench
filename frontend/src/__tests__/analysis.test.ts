@@ -22,6 +22,7 @@ import {
   leverageTraces,
   loadingsTraces,
   outliers,
+  outliersFor,
   bandTraces,
   permutationFigure,
   predictedTraces,
@@ -374,6 +375,18 @@ describe("the outlier plots (#278)", () => {
     expect(points.text).not.toContain(pca.samples[2].sample_id);
     expect(points.text[2]).toBe(pca.samples[3].sample_id);
     expect(points.marker.color[2]).toBe(theme.stale);
+  });
+
+  it("uses an outlier block only for the result it was computed on (#442)", () => {
+    const block = served.outliers!;
+    expect(outliersFor(served, block)).toBe(block);
+    // After an exclusion the result is refetched with one sample fewer while
+    // the block is still the old one: its last flag points past the end.
+    const fewer: PcaPayload = { ...served, n_samples: n - 1, samples: pca.samples.slice(0, n - 1) };
+    expect(outliersFor(fewer, block)).toBeUndefined();
+    const flaggedLast = { ...block, flags: [{ index: n - 1, rules: ["t2" as const], n_rules: 1 }] };
+    expect(outliersFor({ ...served, samples: pca.samples.slice(0, n - 1) }, flaggedLast)).toBeUndefined();
+    expect(outliersFor(served, undefined)).toBeUndefined();
   });
 
   it("draws nothing for a PCA, which has no residuals", () => {
