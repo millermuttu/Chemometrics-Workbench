@@ -11,6 +11,8 @@ export interface TraceOptions {
   selected: number[];
   /** Dims a comparison layer so the primary one reads first. */
   faded?: boolean;
+  /** #437: thin lines on a dark surface need more opacity to be seen. */
+  dark?: boolean;
 }
 
 /** The envelope is two traces: the lower bound, then the upper bound filling
@@ -67,7 +69,7 @@ export function bandTraces(
 export function spectraTraces(
   payload: SpectraPayload,
   theme: PlotTheme,
-  { selected, faded }: TraceOptions,
+  { selected, faded, dark }: TraceOptions,
 ) {
   const x = payload.axis.values;
   const chosen = new Set(selected);
@@ -86,7 +88,7 @@ export function spectraTraces(
           ? theme.series[position % theme.series.length]
           : theme.series[position % theme.series.length],
       },
-      opacity: isSelected ? 1 : faded ? 0.12 : 0.22,
+      opacity: isSelected ? 1 : faded ? 0.12 : dark ? 0.45 : 0.22,
       hovertemplate: `${trace.sample_id}<br>%{x:.1f} · %{y:.4f}<extra></extra>`,
     };
   });

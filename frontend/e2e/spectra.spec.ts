@@ -85,6 +85,40 @@ test("the layers switch, and a source node has only raw", async ({ page }) => {
   await expect(page.getByRole("group", { name: "Layers" }).getByRole("button", { name: "Processed" })).toBeDisabled();
 });
 
+test("Both stacks raw over processed, each on a y-axis that fits it (#437)", async ({ page }) => {
+  // A first derivative runs about ±0.1 under absorbance of 2 to 5: on one
+  // axis it was a flat line at zero.
+  await openSpectra(page, /^SG d1 w11/);
+  await expect(page.getByText("Layers", { exact: true })).toBeVisible();
+  const layers = page.getByRole("group", { name: "Layers" });
+  await expect(layers.getByRole("button", { name: "Both" })).toHaveAttribute("aria-pressed", "true");
+
+  const axes = await page.getByTestId("spectra-plot").evaluate((element) => {
+    const plot = element as unknown as {
+      data: { yaxis?: string; y: number[]; customdata?: number }[];
+      _fullLayout: Record<string, { range: number[]; domain: number[] }>;
+    };
+    const span = (axis: string) => {
+      const values = plot.data
+        .filter((trace) => (trace.yaxis ?? "y") === axis && typeof trace.customdata === "number")
+        .flatMap((trace) => trace.y);
+      return [Math.min(...values), Math.max(...values)];
+    };
+    return {
+      lower: { data: span("y"), range: plot._fullLayout.yaxis.range, domain: plot._fullLayout.yaxis.domain },
+      upper: { data: span("y2"), range: plot._fullLayout.yaxis2.range, domain: plot._fullLayout.yaxis2.domain },
+    };
+  });
+  for (const { data, range } of [axes.lower, axes.upper]) {
+    // The axis covers its own layer, and is not stretched to the other's.
+    expect(range[0]).toBeLessThanOrEqual(data[0]);
+    expect(range[1]).toBeGreaterThanOrEqual(data[1]);
+    expect(range[1] - range[0]).toBeLessThan(2 * (data[1] - data[0]));
+  }
+  // Raw above, processed below, apart.
+  expect(axes.upper.domain[0]).toBeGreaterThan(axes.lower.domain[1]);
+});
+
 test("the plot is drawn from the tokens, in whichever theme is applied", async ({ page }) => {
   await openSpectra(page);
   // Plotly paints the paper on the first main-svg. Reading it back is the
