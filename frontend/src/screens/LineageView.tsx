@@ -1,7 +1,7 @@
-import { useExperimentRecord, type ExperimentRecord } from "@/api/queries";
+import { useExperimentRecord, useExperiments, type ExperimentRecord } from "@/api/queries";
 import { CannotLoad } from "@/states/CannotLoad";
 import { diffPipelines, type NodeDiff } from "@/lineage/diff";
-import { nodeLabel } from "@/shell/Sidebar";
+import { nodeLabel, nodeLabels, runNames, runTime } from "@/shell/Sidebar";
 import { parameterLine } from "@/canvas/graph";
 
 /** Two runs side by side, and exactly which nodes they differ by (#215).
@@ -35,9 +35,6 @@ function metric(value: number | null | undefined, digits = 4): string {
   return value == null ? "—" : value.toFixed(digits);
 }
 
-function when(value: string | null): string {
-  return value ? value.replace("T", " ").slice(0, 16) : "—";
-}
 
 /** One side of a node row: what that run ran, or nothing when it had no such
  * node. An absent side is said rather than left blank, because a blank cell
@@ -58,35 +55,72 @@ function Side({ node, missing }: { node: NodeDiff["left"]; missing: string }) {
   );
 }
 
-function Scores({ left, right }: { left: ExperimentRecord; right: ExperimentRecord }) {
-  const rows: [string, string, string][] = [
-    ["RMSEC", metric(left.metrics?.rmsec), metric(right.metrics?.rmsec)],
-    ["RMSECV", metric(left.metrics?.rmsecv), metric(right.metrics?.rmsecv)],
-    ["RMSEP", metric(left.metrics?.rmsep), metric(right.metrics?.rmsep)],
-    ["R²", metric(left.metrics?.r2), metric(right.metrics?.r2)],
-    ["Q²", metric(left.metrics?.q2), metric(right.metrics?.q2)],
-    ["Accuracy", metric(left.metrics?.accuracy, 3), metric(right.metrics?.accuracy, 3)],
+type Scored = ExperimentRecord["metrics"];
+
+function rows(a: Scored, b: Scored): [string, string, string][] {
+  return [
+    ["RMSEC", metric(a?.rmsec), metric(b?.rmsec)],
+    ["RMSECV", metric(a?.rmsecv), metric(b?.rmsecv)],
+    ["RMSEP", metric(a?.rmsep), metric(b?.rmsep)],
+    ["R²", metric(a?.r2), metric(b?.r2)],
+    ["Q²", metric(a?.q2), metric(b?.q2)],
+    ["Accuracy", metric(a?.accuracy, 3), metric(b?.accuracy, 3)],
   ];
+}
+
+/** Both runs' scores, grouped by estimator node when the runs recorded each
+ * node's (#434); a run recorded before that is compared on its headline. */
+function Scores({
+  left,
+  right,
+  names,
+}: {
+  left: ExperimentRecord;
+  right: ExperimentRecord;
+  names: [string, string];
+}) {
+  const ids = [
+    ...new Set([...Object.keys(left.node_metrics ?? {}), ...Object.keys(right.node_metrics ?? {})]),
+  ];
+  const labels = new Map([
+    ...nodeLabels(right.pipeline_snapshot.nodes),
+    ...nodeLabels(left.pipeline_snapshot.nodes),
+  ]);
+  const groups: [string | null, [string, string, string][]][] = ids.length
+    ? ids.map((id) => [
+        labels.get(id) ?? id,
+        rows(left.node_metrics?.[id] ?? null, right.node_metrics?.[id] ?? null),
+      ])
+    : [[null, rows(left.metrics, right.metrics)]];
   return (
     <table data-testid="lineage-scores">
       <thead>
         <tr>
           <th style={{ width: 140 }}>Scored</th>
-          <th className="n">Left</th>
-          <th className="n">Right</th>
+          <th className="n">{names[0]}</th>
+          <th className="n">{names[1]}</th>
         </tr>
       </thead>
-      <tbody>
-        {rows.map(([label, a, b]) => (
-          <tr key={label}>
-            <td className="mono" style={{ color: "var(--ink)" }}>
-              {label}
-            </td>
-            <td className="n">{a}</td>
-            <td className="n">{b}</td>
-          </tr>
-        ))}
-      </tbody>
+      {groups.map(([group, lines]) => (
+        <tbody key={group ?? "headline"} data-testid={group ? "lineage-scores-node" : undefined}>
+          {group ? (
+            <tr>
+              <td colSpan={3} className="mono" style={{ color: "var(--ink)", fontWeight: 600 }}>
+                {group}
+              </td>
+            </tr>
+          ) : null}
+          {lines.map(([label, a, b]) => (
+            <tr key={label}>
+              <td className="mono" style={{ color: "var(--ink)" }}>
+                {label}
+              </td>
+              <td className="n">{a}</td>
+              <td className="n">{b}</td>
+            </tr>
+          ))}
+        </tbody>
+      ))}
     </table>
   );
 }
@@ -100,6 +134,9 @@ export function LineageView({
 }) {
   const left = useExperimentRecord(leftId);
   const right = useExperimentRecord(rightId);
+  // Named as the outline names them (#434), with the time to the second.
+  const known = runNames(useExperiments().data);
+  const names: [string, string] = [known.get(leftId) ?? "Left", known.get(rightId) ?? "Right"];
 
   const failed = left.error ?? right.error;
   if (failed) return <CannotLoad error={failed} />;
@@ -134,7 +171,7 @@ export function LineageView({
         <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
           <span style={{ fontWeight: 600, fontSize: 13.5 }}>Two runs compared</span>
           <span className="mono" style={{ fontSize: 10.5, color: "var(--ink3)" }}>
-            {when(left.data.started_at)} against {when(right.data.started_at)}
+            {`${names[0]} (${runTime(left.data.started_at)}) against ${names[1]} (${runTime(right.data.started_at)})`}
           </span>
         </div>
         <span
@@ -171,8 +208,8 @@ export function LineageView({
               <tr>
                 <th style={{ width: 28 }} />
                 <th style={{ width: 110 }}>Node</th>
-                <th>Left</th>
-                <th>Right</th>
+                <th>{names[0]}</th>
+                <th>{names[1]}</th>
               </tr>
             </thead>
             <tbody>
@@ -208,7 +245,7 @@ export function LineageView({
           <div className="ilabel" style={{ padding: "2px 14px 6px" }}>
             What each scored
           </div>
-          <Scores left={left.data} right={right.data} />
+          <Scores left={left.data} right={right.data} names={names} />
         </section>
       </div>
     </div>

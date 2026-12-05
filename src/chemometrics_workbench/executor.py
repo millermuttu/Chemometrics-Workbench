@@ -918,8 +918,10 @@ def experiment_for(
     result does not carry stays `None`, which is §11's absence and not zero.
     """
     metrics: Metrics | None = None
+    node_metrics: dict[str, Metrics] = {}
     if run is not None and run.results:
-        metrics = metrics_for(list(run.results.values())[-1])
+        node_metrics = {str(node): metrics_for(result) for node, result in run.results.items()}
+        metrics = list(node_metrics.values())[-1]
     return Experiment(
         project_id=pipeline.project_id,
         pipeline_snapshot=pipeline,
@@ -928,6 +930,7 @@ def experiment_for(
         status=status,
         resolved_splits=list(run.resolved_splits) if run is not None else [],
         metrics=metrics,
+        node_metrics=node_metrics,
         # A succeeded experiment must record its environment; the model refuses
         # one that does not, so this is not optional for the success path.
         environment=capture_environment() if status == ExperimentStatus.SUCCEEDED else None,

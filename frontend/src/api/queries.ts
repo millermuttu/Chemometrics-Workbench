@@ -146,6 +146,9 @@ export interface Experiment {
     accuracy?: number | null;
     extra?: Record<string, number>;
   } | null;
+  /** Each estimator node's own metrics, by node id (#434); absent on runs
+   * recorded before. */
+  node_metrics?: Record<string, NonNullable<Experiment["metrics"]>>;
 }
 
 /** What the spectra endpoint returns for one node. Decimation is consumed,

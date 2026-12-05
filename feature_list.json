@@ -272,9 +272,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test compares two runs started within a minute and finds both names in the options and header, and a two-estimator run's scores under each node's label"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/434_compare-run-names. uv run pytest 1067 passed; ruff check, ruff format --check, mypy clean. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; full playwright suite 124 passed. tests/test_executor.py 'a run with two estimators records each one's metrics' (node_metrics has pca and pls, pls's rmsec its own, pca's None, headline = last; a pre-#434 record reads back empty) fails with src/ stashed (AttributeError: no attribute 'node_metrics'). runs.spec.ts 'runs are named, not timed, and a two-estimator run scores each node apart (#434)' runs twice back to back, opens the newest by its outline name, finds more than one run-scored-node with a PCA among them, a Compare with option '<Run N-1> · <figure> · <time to the second>', and the comparison header and columns naming both runs with scores grouped per node; with src/ and frontend/src stashed it fails (run-scored-node count Expected > 1, Received 0).",
+      "notes": "Experiment gains node_metrics (node id to Metrics, excluded from the dump when empty, so older records and hashes are unchanged); metrics stays the last estimator's headline. runNames/runTime in Sidebar.tsx give the outline's labels and times to the second; ExperimentView groups What it scored by node label, LineageView names both runs in the header and the Left/Right columns and groups its scores by node. The new e2e relies on the runs project as earlier tests in runs.spec.ts leave it, like the rest of that file; run alone, the seed's failing pca_e node stops the run."
     },
     {
       "id": "flagged-samples",

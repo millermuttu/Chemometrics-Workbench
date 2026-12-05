@@ -30,7 +30,8 @@ erDiagram
     EXPERIMENT ||--|| PIPELINE : "snapshots"
     EXPERIMENT }o--|| DATASET_VERSION : "runs against"
     EXPERIMENT ||--o{ RESOLVED_SPLIT : records
-    EXPERIMENT ||--o| METRICS : produces
+    EXPERIMENT ||--o| METRICS : "produces (headline)"
+    EXPERIMENT ||--o{ METRICS : "produces per estimator node (#434)"
     EXPERIMENT ||--o| ENVIRONMENT : captures
     EXPERIMENT ||--o{ MODEL : yields
 
