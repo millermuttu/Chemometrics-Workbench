@@ -55,35 +55,68 @@ export function ConfirmDelete({
         {compact ? <TrashIcon /> : "Delete"}
       </button>
       {open ? (
-        <div className="overlay" onClick={close}>
-          <div
-            role="alertdialog"
-            aria-modal="true"
-            aria-labelledby="confirm-delete-title"
-            className="dialog"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => {
-              if (event.key === "Escape") close();
-            }}
-          >
-            <h2 id="confirm-delete-title">Delete {what}?</h2>
-            <p>{consequence} This cannot be undone.</p>
-            {error ? (
-              <p role="alert" className="dialog-error">
-                {error}
-              </p>
-            ) : null}
-            <div className="dialog-actions">
-              <button className="btn" onClick={close} autoFocus>
-                Cancel
-              </button>
-              <button className="btn danger" onClick={() => void confirm()} disabled={busy}>
-                {busy ? "Deleting…" : "Delete"}
-              </button>
-            </div>
-          </div>
-        </div>
+        <ConfirmDialog
+          title={`Delete ${what}?`}
+          body={`${consequence} This cannot be undone.`}
+          action={busy ? "Deleting…" : "Delete"}
+          busy={busy}
+          error={error}
+          onCancel={close}
+          onConfirm={() => void confirm()}
+        />
       ) : null}
     </>
+  );
+}
+
+/** The in-app confirmation itself (#414), for a caller that opens it from
+ * its own control - a canvas node's × (#438). Cancel has the focus, so
+ * Enter does not destroy anything by accident. */
+export function ConfirmDialog({
+  title,
+  body,
+  action,
+  busy = false,
+  error = null,
+  onCancel,
+  onConfirm,
+}: {
+  title: string;
+  body: string;
+  action: string;
+  busy?: boolean;
+  error?: string | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  return (
+    <div className="overlay" onClick={onCancel}>
+      <div
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="confirm-title"
+        className="dialog"
+        onClick={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onCancel();
+        }}
+      >
+        <h2 id="confirm-title">{title}</h2>
+        <p>{body}</p>
+        {error ? (
+          <p role="alert" className="dialog-error">
+            {error}
+          </p>
+        ) : null}
+        <div className="dialog-actions">
+          <button className="btn" onClick={onCancel} autoFocus>
+            Cancel
+          </button>
+          <button className="btn danger" onClick={onConfirm} disabled={busy}>
+            {action}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

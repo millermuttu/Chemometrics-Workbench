@@ -39,6 +39,7 @@ import {
   type FlowEdge,
   type FlowNode,
 } from "@/canvas/graph";
+import { ConfirmDialog } from "@/shell/ConfirmDelete";
 import { nodeLabel, nodeLabels } from "@/shell/Sidebar";
 
 import "@xyflow/react/dist/style.css";
@@ -157,6 +158,8 @@ export function PipelineCanvas({
   // Captured from onInit rather than useReactFlow(), which would need this
   // component wrapped in a provider it does not currently have.
   const flow = useRef<ReactFlowInstance<FlowNode, FlowEdge> | null>(null);
+  /** The node whose × was pressed, waiting on the confirmation (#438). */
+  const [removing, setRemoving] = useState<string | null>(null);
 
   // Memoised because it feeds the graph's useMemo: a fresh [] every render
   // would rebuild the whole graph on every keystroke elsewhere in the tab.
@@ -187,9 +190,9 @@ export function PipelineCanvas({
     [onCompare],
   );
 
+  const labels = useMemo(() => nodeLabels(nodes, datasets), [nodes, datasets]);
   const graph = useMemo(() => {
     if (!pipeline.data) return { nodes: [], edges: [] };
-    const labels = nodeLabels(nodes, datasets);
     const style = getComputedStyle(document.documentElement);
     const token = (name: string) => style.getPropertyValue(`--${name}`).trim() || "currentColor";
     const committed = {
@@ -197,7 +200,8 @@ export function PipelineCanvas({
         { ...pipeline.data, nodes },
         state.data,
         (node) => labels.get(node.id) ?? nodeLabel(node, datasets),
-        (id) => edit(() => remove(nodes, id)),
+        // #438: asked first, in the app, rather than gone on one click.
+        (id) => setRemoving(id),
         onCompare && {
           ids: picked,
           terminals: new Set(terminals(nodes).map((node) => node.id)),
@@ -218,7 +222,19 @@ export function PipelineCanvas({
     const lowest = Math.max(...committed.nodes.map((node) => node.position.y), 0);
     const draft = draftGraph(steps, { x: 40, y: lowest + 150 });
     return { nodes: [...committed.nodes, ...draft.nodes], edges: [...committed.edges, ...draft.edges] };
-  }, [pipeline.data, state.data, steps, nodes, picked, onCompare, pick, moved, datasets]);
+  }, [pipeline.data, state.data, steps, nodes, picked, onCompare, pick, moved, datasets, labels]);
+
+  /** What the canvas holds that the server does not (#438): nodes added and
+   * removed since the last save, by label. */
+  const saved = pipeline.data?.nodes ?? [];
+  const savedIds = new Set(saved.map((node) => node.id));
+  const nowIds = new Set(nodes.map((node) => node.id));
+  const pending = {
+    added: nodes.filter((node) => !savedIds.has(node.id)).map((node) => labels.get(node.id) ?? node.id),
+    removed: saved
+      .filter((node) => !nowIds.has(node.id))
+      .map((node) => nodeLabels(saved, datasets).get(node.id) ?? node.id),
+  };
 
   // The `fitView` prop fits once, on mount, so steps added after it walked off
   // the edge (#258). Refit when a node comes or goes; a refetch or a drag keeps
@@ -331,7 +347,7 @@ export function PipelineCanvas({
         >
           {/* The artboard's ground: a 22px dot grid in --grid. */}
           <Background variant={BackgroundVariant.Dots} gap={22} size={1} color="var(--grid)" />
-          <Controls showInteractive={false} />
+          <Controls showInteractive={false} className="flow-controls" />
         </ReactFlow>
       </div>
 
@@ -343,13 +359,14 @@ export function PipelineCanvas({
           style={{
             position: "fixed",
             // Opens away from the nearer window edge, so a drop low or far
-            // right does not put the menu's end out of reach (#258).
+            // right does not put the menu's end out of reach (#258), and a
+            // little off the drop point so it does not cover what is there (#438).
             ...(dropped.screen.y > window.innerHeight / 2
-              ? { bottom: window.innerHeight - dropped.screen.y, maxHeight: dropped.screen.y - 8 }
-              : { top: dropped.screen.y, maxHeight: window.innerHeight - dropped.screen.y - 8 }),
+              ? { bottom: window.innerHeight - dropped.screen.y + 12, maxHeight: dropped.screen.y - 20 }
+              : { top: dropped.screen.y + 12, maxHeight: window.innerHeight - dropped.screen.y - 20 }),
             ...(dropped.screen.x > window.innerWidth / 2
-              ? { right: window.innerWidth - dropped.screen.x }
-              : { left: dropped.screen.x }),
+              ? { right: window.innerWidth - dropped.screen.x + 16 }
+              : { left: dropped.screen.x + 16 }),
             overflowY: "auto",
             zIndex: 10,
             background: "var(--surface)",
@@ -361,7 +378,7 @@ export function PipelineCanvas({
           }}
         >
           <div className="ilabel" style={{ padding: "2px 8px 4px" }}>
-            Add after {dropped.parent}
+            Add after {labels.get(dropped.parent) ?? dropped.parent}
           </div>
           {grouped(menu).map(([group, entries]) => (
             <div key={group} role="group" aria-label={group}>
@@ -398,8 +415,29 @@ export function PipelineCanvas({
         </div>
       ) : null}
 
+      {removing ? (
+        <ConfirmDialog
+          title={`Remove ${labels.get(removing) ?? removing}?`}
+          body="Its children reconnect to its parent. Nothing changes on disk until you save, and Discard brings it back."
+          action="Remove"
+          onCancel={() => setRemoving(null)}
+          onConfirm={() => {
+            const id = removing;
+            setRemoving(null);
+            edit(() => remove(nodes, id));
+          }}
+        />
+      ) : null}
+
       <StepList
         menu={menu}
+        pending={pending}
+        onDiscard={() => {
+          setSteps([]);
+          setEdited(null);
+          setValidation(null);
+          setDropped(null);
+        }}
         onOpenDataset={onOpenDataset}
         steps={steps}
         saving={save.isPending}

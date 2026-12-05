@@ -124,3 +124,18 @@ td.n{color:var(--ink)}
 .fbrowse button:hover{background:var(--rule2)}
 .fbrowse button.sel{background:var(--accentSoft);color:var(--accentInk)}
 .dialog input{height:26px;padding:0 7px;border:1px solid var(--rule);border-radius:3px;background:var(--surface);color:var(--ink);font-size:12px}
+
+/* #438: React Flow's zoom controls draw white buttons with dark icons, which
+   vanish on the dark theme. Themed from the tokens instead. */
+.flow-controls .react-flow__controls-button {
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink);
+  fill: var(--ink);
+}
+.flow-controls .react-flow__controls-button:hover {
+  background: var(--sunken);
+}
+.flow-controls .react-flow__controls-button svg {
+  fill: var(--ink);
+}

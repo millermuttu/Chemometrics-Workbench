@@ -166,12 +166,63 @@ test("removing a node reconnects its children to its parent", async ({ page }) =
   // The control is on the node because clicking a node opens its tab: anything
   // in the side panel would be replaced by the tab before it could be used.
   await page.locator('.react-flow__node[data-id="snv"] button[aria-label^="Remove node"]').click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
 
   // snv fed centre_a and snv_savgol; both now read from snv's own parent.
   await expect(page.locator('.react-flow__node[data-id="snv"]')).toHaveCount(0);
   await expect(page.locator('.react-flow__edge[data-id="source->centre_a"]')).toHaveCount(1);
   await expect(page.locator('.react-flow__edge[data-id="source->snv_savgol"]')).toHaveCount(1);
   await expect(page.locator(".react-flow__node")).toHaveCount(15);
+});
+
+test("removing a node asks first, and cancelling keeps it (#438)", async ({ page }) => {
+  await openCanvas(page);
+  const snv = page.locator('.react-flow__node[data-id="snv"]');
+  await snv.locator('button[aria-label^="Remove node"]').click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Remove SNV?");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(snv).toHaveCount(1);
+  await expect(page.getByTestId("unsaved")).toHaveCount(0);
+
+  // Confirmed, it goes, and the canvas says it differs from what is saved.
+  await snv.locator('button[aria-label^="Remove node"]').click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+  await expect(snv).toHaveCount(0);
+  await expect(page.getByTestId("unsaved")).toContainText("Unsaved changes");
+  await expect(page.getByTestId("unsaved-removed")).toHaveText("− SNV");
+  await page.getByTestId("unsaved").getByRole("button", { name: "Discard" }).click();
+  await expect(snv).toHaveCount(1);
+  await expect(page.getByTestId("unsaved")).toHaveCount(0);
+});
+
+test("a step added by port is marked unsaved, and Discard puts the canvas back (#438)", async ({
+  page,
+}) => {
+  await openCanvas(page);
+  const before = await page.locator(".react-flow__node").count();
+  const port = page.locator('.react-flow__node[data-id="snv"] .react-flow__handle-right');
+  await expect(port).toHaveAttribute("title", /Drag from here to branch/);
+  const start = (await port.boundingBox())!;
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + 200, start.y + 260, { steps: 12 });
+  await page.mouse.up();
+  const menu = page.getByTestId("add-step-menu");
+  // Named by its label, not its id.
+  await expect(menu).toContainText("Add after SNV");
+  await menu.getByRole("menuitem", { name: "Autoscale" }).click();
+
+  await expect(page.locator(".react-flow__node")).toHaveCount(before + 1);
+  await expect(page.getByTestId("unsaved")).toContainText("Unsaved changes");
+  await expect(page.getByTestId("unsaved-added")).toContainText("Autoscale");
+  await expect(page.getByText(/^No steps yet/)).toHaveCount(0);
+
+  await page.getByTestId("unsaved").getByRole("button", { name: "Discard" }).click();
+  await expect(page.locator(".react-flow__node")).toHaveCount(before);
+  await expect(page.getByTestId("unsaved")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
 });
 
 test("the source has no remove control, because it is where the data enters", async ({ page }) => {
@@ -335,7 +386,7 @@ test("a connector dropped on empty canvas adds a step onto the node it came from
 
   const menu = page.getByTestId("add-step-menu");
   await expect(menu).toBeVisible();
-  await expect(menu).toContainText("msc");
+  await expect(menu).toContainText("Add after MSC");
 
   // Only what the executor can actually fit: repeated k-fold and external
   // splits raise at run time. Train/test runs since #183 and PLS-DA since
