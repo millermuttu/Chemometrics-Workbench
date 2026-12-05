@@ -1,4 +1,6 @@
-import { useModel, type ModelRow } from "@/api/queries";
+import { useDeleteModel, useModel, type ModelRow } from "@/api/queries";
+import { ConfirmDelete } from "@/shell/ConfirmDelete";
+import { MODEL_CONSEQUENCE } from "@/shell/Sidebar";
 import { CannotLoad } from "@/states/CannotLoad";
 
 /** One saved model's record: what it is, what it scored, and where its file is (#219).
@@ -73,6 +75,7 @@ function Scored({ model }: { model: ModelRow }) {
 
 export function ModelView({ modelId, title }: { modelId: string; title: string }) {
   const record = useModel(modelId);
+  const remove = useDeleteModel();
 
   if (record.isError) return <CannotLoad error={record.error} />;
   if (!record.data) {
@@ -107,9 +110,16 @@ export function ModelView({ modelId, title }: { modelId: string; title: string }
             {when(model.created_at)}
           </span>
         </div>
-        <span className="pill mono" title={model.node_id}>
-          {model.node_id}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
+          <span className="pill mono" title={model.node_id}>
+            {model.node_id}
+          </span>
+          <ConfirmDelete
+            what={model.name}
+            consequence={MODEL_CONSEQUENCE}
+            onDelete={() => remove.mutateAsync(modelId)}
+          />
+        </div>
       </div>
 
       <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>

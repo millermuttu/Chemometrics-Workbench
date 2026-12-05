@@ -1318,3 +1318,147 @@ def test_an_mlr_below_a_selection_is_served_and_exported(client: TestClient) -> 
     assert len(payload["regression"]["coefficients"]) == 3 and "sec" in payload["metrics"]
     assert client.get("/api/results/mlr/coefficients").json()["available"]
     assert client.get("/api/results/mlr/export.py").status_code == 200
+
+
+# --------------------------------------------------------------------------
+# deleting and renaming (#414)
+# --------------------------------------------------------------------------
+
+
+def _pca_run(client: TestClient, n_components: int) -> dict[str, Any]:
+    """Point the pipeline's one PCA at `n_components`, run it, and return the run."""
+    nodes = [n for n in client.get("/api/pipelines/current").json()["nodes"] if n["id"] != "pca"]
+    nodes.append(
+        {
+            "id": "pca",
+            "type": "estimator",
+            "inputs": ["source"],
+            "spec": {"kind": "pca", "n_components": n_components},
+        }
+    )
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+    _run_current(client)
+    return dict(client.get("/api/experiments").json()[0])
+
+
+def _results(project: Path) -> set[str]:
+    return {path.name for path in (project / "results").glob("*.json")}
+
+
+def test_a_run_is_renamed_and_the_outline_reads_its_name(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    run = _pca_run(client, 2)
+    assert run["name"] is None
+    renamed = client.patch(f"/api/experiments/{run['experiment_id']}", json={"name": "baseline"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "baseline"
+    assert client.get("/api/experiments").json()[0]["name"] == "baseline"
+    assert (
+        client.patch(f"/api/experiments/{run['experiment_id']}", json={"name": ""}).status_code
+        == 422
+    )
+    assert client.patch("/api/experiments/no-such-run", json={"name": "x"}).status_code == 404
+
+
+def test_deleting_a_run_removes_only_the_results_nothing_else_reads(
+    client: TestClient, project: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    first = _pca_run(client, 2)
+    after_first = _results(project)
+    second = _pca_run(client, 3)
+    only_first = after_first
+    both = _results(project)
+    assert only_first < both
+
+    # The first run's result is read by nothing else: it goes with the run.
+    assert client.delete(f"/api/experiments/{first['experiment_id']}").status_code == 204
+    assert _results(project) == both - only_first
+    assert [run["experiment_id"] for run in client.get("/api/experiments").json()] == [
+        second["experiment_id"]
+    ]
+    # The second run's is the pipeline's current result: it stays, and still serves.
+    assert client.delete(f"/api/experiments/{second['experiment_id']}").status_code == 204
+    assert _results(project) == both - only_first
+    assert client.get("/api/results/pca").status_code == 200
+    assert client.get("/api/experiments").json() == []
+    assert client.delete(f"/api/experiments/{second['experiment_id']}").status_code == 404
+
+
+def test_deleting_a_model_removes_its_row_and_its_artifact(
+    client: TestClient, project: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    _pca_run(client, 2)
+    model = client.post("/api/results/pca/save", json={"name": "pca 2"}).json()
+    artifact = project / model["artifact_path"]
+    assert artifact.exists()
+
+    assert client.delete(f"/api/models/{model['model_id']}").status_code == 204
+    assert not artifact.exists()
+    assert client.get(f"/api/models/{model['model_id']}").status_code == 404
+    assert client.get("/api/models").json() == []
+    assert client.delete(f"/api/models/{model['model_id']}").status_code == 404
+
+
+def test_a_version_in_use_is_refused_by_name_and_an_unused_one_is_deleted(
+    client: TestClient, project: Path
+) -> None:
+    first = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    dataset_id = first["dataset"]["dataset_id"]
+    parent = first["versions"][0]
+
+    def delete(dataset: str, version: str) -> Any:
+        return client.delete(f"/api/datasets/{dataset}/versions/{version}")
+
+    refused = delete(dataset_id, parent["version_id"])
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "version_in_use"
+    assert "the pipeline's Source reads it" in refused.json()["error"]["message"]
+
+    # Excluding a row derives v2 and moves the pipeline onto it; v1 is still its parent.
+    client.post(
+        f"/api/datasets/{dataset_id}/versions",
+        json={"from_version_id": parent["version_id"], "exclude": [0]},
+    )
+    refused = delete(dataset_id, parent["version_id"])
+    assert refused.status_code == 409
+    assert "v2 is derived from it" in refused.json()["error"]["message"]
+    assert "Source" not in refused.json()["error"]["message"]
+
+    # A model fitted on a version holds it too, once the pipeline has moved off.
+    _pca_run(client, 2)
+    client.post("/api/results/pca/save", json={"name": "pca 2"})
+    other = client.post("/api/import", files=upload("tecator_subset_eu.csv")).json()
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    child = nodes[0]["version_id"]
+    nodes = [n for n in nodes if n["id"] != "pca"]
+    nodes[0]["version_id"] = other["versions"][0]["version_id"]
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+    refused = delete(dataset_id, child)
+    assert refused.status_code == 409
+    assert "model 'pca 2' was fitted on it" in refused.json()["error"]["message"]
+
+    # A version nothing uses goes, with its dataset when it was the last, and its array.
+    # The whitespace fixture holds tecator's numbers, so its array is shared and stays.
+    shared = client.post("/api/import", files=upload("spectra_whitespace.txt")).json()
+    assert (
+        delete(shared["dataset"]["dataset_id"], shared["versions"][0]["version_id"]).status_code
+        == 204
+    )
+    assert (project / shared["versions"][0]["array_path"]).exists()
+    bare = client.post("/api/import", files={"file": ("coded.csv", CODED.encode())}).json()
+    array = project / bare["versions"][0]["array_path"]
+    assert array.exists()
+    assert (
+        delete(bare["dataset"]["dataset_id"], bare["versions"][0]["version_id"]).status_code == 204
+    )
+    assert not array.exists()
+    names = [
+        e["dataset"]["dataset_id"]
+        for e in client.get(f"/api/projects/{project_id(client)}/datasets").json()
+    ]
+    assert bare["dataset"]["dataset_id"] not in names
+    assert (
+        delete(bare["dataset"]["dataset_id"], bare["versions"][0]["version_id"]).status_code == 404
+    )

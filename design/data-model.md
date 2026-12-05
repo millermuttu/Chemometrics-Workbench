@@ -87,6 +87,7 @@ erDiagram
         string dataset_content_hash
         enum status "pending, running, succeeded, failed, cancelled"
         string error "a failed run is still a result"
+        string name "optional, what the user called it (#414)"
     }
     RESOLVED_SPLIT {
         string node_id FK

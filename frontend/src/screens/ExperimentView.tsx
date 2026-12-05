@@ -1,7 +1,13 @@
-import { useExperimentRecord, useExperiments, type ExperimentRecord } from "@/api/queries";
+import {
+  useDeleteExperiment,
+  useExperimentRecord,
+  useExperiments,
+  type ExperimentRecord,
+} from "@/api/queries";
+import { ConfirmDelete } from "@/shell/ConfirmDelete";
 import { CannotLoad } from "@/states/CannotLoad";
 import { DownloadButton } from "@/screens/DownloadButton";
-import { nodeLabel } from "@/shell/Sidebar";
+import { RUN_CONSEQUENCE, nodeLabel } from "@/shell/Sidebar";
 import { parameterLine } from "@/canvas/graph";
 
 /** One run's record: what it ran, against what, what it scored, and where (#209).
@@ -133,6 +139,7 @@ export function ExperimentView({
   onCompareRuns: (left: string, right: string) => void;
 }) {
   const record = useExperimentRecord(experimentId);
+  const remove = useDeleteExperiment();
 
   if (record.isError) return <CannotLoad error={record.error} />;
   if (!record.data) {
@@ -186,6 +193,11 @@ export function ExperimentView({
           <span className="pill mono" title={run.pipeline_snapshot.pipeline_id}>
             {nodes.length} nodes
           </span>
+          <ConfirmDelete
+            what={title}
+            consequence={RUN_CONSEQUENCE}
+            onDelete={() => remove.mutateAsync(experimentId)}
+          />
         </div>
       </div>
 

@@ -4,6 +4,7 @@ import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 
 import type { DatasetEntry } from "@/api/queries";
 import {
+  DELETED_EVENT,
   sourceVersionOf,
   useCancelJob,
   useDatasets,
@@ -262,6 +263,21 @@ export function Shell() {
   const pipelineState = usePipelineState();
   const experiments = useExperiments();
   const models = useModels();
+
+  // #414: a deleted run, model or version closes every tab showing it,
+  // including a comparison that names it as one side.
+  const openTabs = useRef(state.tabs);
+  openTabs.current = state.tabs;
+  useEffect(() => {
+    const closeDeleted = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      for (const tab of openTabs.current) {
+        if (tab.id.split("|").includes(id)) dispatch({ type: "close", id: tab.id });
+      }
+    };
+    window.addEventListener(DELETED_EVENT, closeDeleted);
+    return () => window.removeEventListener(DELETED_EVENT, closeDeleted);
+  }, []);
 
   // #413: the open tabs, per project. Written only once this project's have
   // been read back, so the empty start never overwrites them; read back only

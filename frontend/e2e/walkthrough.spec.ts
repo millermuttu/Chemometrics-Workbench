@@ -654,3 +654,81 @@ test("the source is pointed at a second dataset, and the run reads it", async ({
     });
   }
 });
+
+test("a run is renamed, and a run and a model are deleted through the confirmation", async ({
+  page,
+}) => {
+  // #414. Everything through the outline and the views; the API only saves
+  // the model, which is the analysis tab's job and covered elsewhere.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const runs = outline.locator(".srow").filter({ hasText: /^Run \d+/ });
+  expect(await runs.count()).toBeGreaterThan(1);
+
+  // Rename the newest run in place.
+  const newest = (await runs.first().innerText()).split("\n")[0].trim();
+  await outline.getByRole("button", { name: `Rename ${newest}` }).click();
+  const field = outline.getByLabel(`New name for ${newest}`);
+  await field.fill("baseline");
+  await field.press("Enter");
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toBeVisible();
+  await page.reload();
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toBeVisible();
+
+  // A model, saved so there is one to delete: from a run on the current data.
+  await page.getByRole("button", { name: "Run pipeline" }).click();
+  await expect(page.locator(".status")).toContainText(/Done|Failed/, { timeout: 120_000 });
+  const saved = await page.request.post("/api/results/ridge/save", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: { name: "ridge to delete" },
+  });
+  expect(saved.status(), await saved.text()).toBe(201);
+  await page.reload();
+  await outline.getByRole("button", { name: /^ridge to delete/ }).dblclick();
+  await expect(page.getByTestId("model-view")).toBeVisible();
+
+  // Cancel first: nothing goes.
+  await outline.getByRole("button", { name: "Delete ridge to delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Delete ridge to delete?");
+  await expect(dialog).toContainText("artifact file");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(outline.getByRole("button", { name: /^ridge to delete/ })).toBeVisible();
+
+  await outline.getByRole("button", { name: "Delete ridge to delete" }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(outline.getByRole("button", { name: /^ridge to delete/ })).toHaveCount(0);
+  // Its open tab closed with it.
+  await expect(page.getByTestId("model-view")).toHaveCount(0);
+
+  // A run, from its own view.
+  const before = await runs.count();
+  await outline.getByRole("button", { name: /^baseline/ }).dblclick();
+  await expect(page.getByTestId("experiment-view")).toBeVisible();
+  await page.getByTestId("experiment-view").getByRole("button", { name: "Delete baseline" }).click();
+  await expect(dialog).toContainText("Delete baseline?");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toHaveCount(0);
+  await expect(page.getByTestId("experiment-view")).toHaveCount(0);
+  await expect(runs).toHaveCount(before);
+
+  // A version the pipeline reads is refused, with the server's reason.
+  const source = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes[0].version_id as string;
+  const datasets = await (await page.request.get("/api/projects", { headers: auth })).json();
+  const entries = await (
+    await page.request.get(`/api/projects/${datasets[0].project_id}/datasets`, { headers: auth })
+  ).json();
+  const inUse = entries
+    .flatMap((entry: { versions: { version_id: string; version: number }[]; dataset: { name: string } }) =>
+      entry.versions.map((version) => ({ name: entry.dataset.name, ...version })),
+    )
+    .find((version: { version_id: string }) => version.version_id === source);
+  await outline.getByRole("button", { name: `Delete ${inUse.name} v${inUse.version}` }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("the pipeline's Source reads it");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+});

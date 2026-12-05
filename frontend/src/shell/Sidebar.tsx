@@ -1,5 +1,11 @@
+import { useState } from "react";
+
 import {
   useDatasets,
+  useDeleteExperiment,
+  useDeleteModel,
+  useDeleteVersion,
+  useRenameExperiment,
   useExperiments,
   useModels,
   usePipeline,
@@ -9,7 +15,8 @@ import {
   type ModelRow,
   type PipelineNode,
 } from "@/api/queries";
-import { DatasetIcon, FlaskIcon, ModelIcon, NodeIcon } from "@/shell/icons";
+import { ConfirmDelete } from "@/shell/ConfirmDelete";
+import { DatasetIcon, FlaskIcon, ModelIcon, NodeIcon, PencilIcon } from "@/shell/icons";
 import type { Tab } from "@/shell/tabs";
 
 /** The left outline: datasets, the pipeline as a node list, experiments and
@@ -31,6 +38,7 @@ function Row({
   depth,
   selected,
   onOpen,
+  actions,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -38,8 +46,11 @@ function Row({
   depth: number;
   selected: boolean;
   onOpen: (transient: boolean) => void;
+  /** Rename and delete (#414): beside the row, not inside it, because a
+   * button cannot hold another. */
+  actions?: React.ReactNode;
 }) {
-  return (
+  const row = (
     <button
       className={`srow${selected ? " sel" : ""}`}
       style={{ paddingLeft: depth }}
@@ -51,6 +62,48 @@ function Row({
       <span>{label}</span>
       {dim ? <span className="sdim mono">{dim}</span> : null}
     </button>
+  );
+  if (!actions) return row;
+  return (
+    <div className="srow-wrap">
+      {row}
+      {actions}
+    </div>
+  );
+}
+
+/** A run's name edited where it is shown (#414). Enter saves, Escape leaves. */
+function RenameRun({ run, label }: { run: ExperimentRow; label: string }) {
+  const [editing, setEditing] = useState(false);
+  const rename = useRenameExperiment();
+  if (!editing) {
+    return (
+      <button
+        className="sact"
+        aria-label={`Rename ${label}`}
+        title={`Rename ${label}`}
+        onClick={() => setEditing(true)}
+      >
+        <PencilIcon />
+      </button>
+    );
+  }
+  return (
+    <input
+      className="srename"
+      aria-label={`New name for ${label}`}
+      defaultValue={run.name ?? label}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={() => setEditing(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setEditing(false);
+        if (event.key !== "Enter") return;
+        const name = event.currentTarget.value.trim();
+        if (name && name !== label) rename.mutate({ id: run.experiment_id, name });
+        setEditing(false);
+      }}
+    />
   );
 }
 
@@ -162,8 +215,7 @@ export function nodeLabel(node: PipelineNode, datasets?: DatasetEntry[]): string
 /** "Run 12", counted from the project's first rather than from the top of the
  * list, so a run keeps its number as later ones arrive. */
 export function runLabel(run: ExperimentRow, index: number, total: number): string {
-  void run;
-  return `Run ${total - index}`;
+  return run.name || `Run ${total - index}`;
 }
 
 /** The one figure a row carries: whichever headline the run has. A run that
@@ -190,12 +242,25 @@ export function modelFigure(model: ModelRow): string {
   return model.task;
 }
 
+/** What goes with each kind of item, as the confirmation states it (#414). */
+export const RUN_CONSEQUENCE =
+  "Its record and the results no other run and not the pipeline still read are removed; saved models keep their files.";
+export const MODEL_CONSEQUENCE = "Its registry entry and its artifact file are removed.";
+export function versionConsequence(entry: DatasetEntry): string {
+  return entry.versions.length === 1
+    ? `It is the only version of ${entry.dataset.name}, so the dataset goes with it, and its array unless another version shares it.`
+    : "Its record and its array, unless another version shares it, are removed.";
+}
+
 export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
   const datasets = useDatasets(projectId);
   const pipeline = usePipeline();
   const pipelineState = usePipelineState();
   const experiments = useExperiments();
   const models = useModels();
+  const removeVersion = useDeleteVersion();
+  const removeRun = useDeleteExperiment();
+  const removeModel = useDeleteModel();
 
   return (
     <aside className={`side${collapsed ? " rail" : ""}`} aria-label="Project outline">
@@ -215,6 +280,16 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                   { id: version.version_id, kind: "dataset", title: entry.dataset.name },
                   transient,
                 )
+              }
+              actions={
+                <ConfirmDelete
+                  compact
+                  what={`${entry.dataset.name} v${version.version}`}
+                  consequence={versionConsequence(entry)}
+                  onDelete={() =>
+                    removeVersion.mutateAsync(`${entry.dataset.dataset_id}/${version.version_id}`)
+                  }
+                />
               }
             />
           )),
@@ -276,6 +351,17 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                 transient,
               )
             }
+            actions={
+              <>
+                <RenameRun run={run} label={runLabel(run, index, experiments.data!.length)} />
+                <ConfirmDelete
+                  compact
+                  what={runLabel(run, index, experiments.data!.length)}
+                  consequence={RUN_CONSEQUENCE}
+                  onDelete={() => removeRun.mutateAsync(run.experiment_id)}
+                />
+              </>
+            }
           />
         ))}
 
@@ -299,6 +385,14 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             selected={activeId === model.model_id}
             onOpen={(transient) =>
               onOpen({ id: model.model_id, kind: "model", title: model.name }, transient)
+            }
+            actions={
+              <ConfirmDelete
+                compact
+                what={model.name}
+                consequence={MODEL_CONSEQUENCE}
+                onDelete={() => removeModel.mutateAsync(model.model_id)}
+              />
             }
           />
         ))}
