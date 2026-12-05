@@ -36,7 +36,7 @@ import {
   parameterSymbol,
   rmsecvTrace,
   sPlotTrace,
-  scoresTrace,
+  scoresTraces,
   selectionTraces,
   thresholdSelection,
   bandTraces,
@@ -96,16 +96,21 @@ function usePlot(
   return host;
 }
 
+/** One legend style for every multi-trace plot (#436): a row above the plot. */
+const LEGEND = { orientation: "h", y: 1.02, yanchor: "bottom", x: 0, font: { size: 9.5 } } as const;
+
 function Scores({ pca }: { pca: PcaPayload }) {
   const [x, setX] = useState(0);
   const [y, setY] = useState(1);
   const host = usePlot(
     (theme) => ({
-      data: [ellipseTrace(pca, x, y, theme), scoresTrace(pca, x, y, theme)],
+      data: [ellipseTrace(pca, x, y, theme), ...scoresTraces(pca, x, y, theme)],
       layout: {
         xaxis: axisLayout(theme, `${componentName(pca, x)} (${(pca.explained_variance_ratio[x] * 100).toFixed(1)}%)`),
         yaxis: axisLayout(theme, `${componentName(pca, y)} (${(pca.explained_variance_ratio[y] * 100).toFixed(1)}%)`),
         margin: { l: 48, r: 12, t: 8, b: 38 },
+        showlegend: true,
+        legend: LEGEND,
       },
     }),
     [pca, x, y],
@@ -144,6 +149,7 @@ function Scores({ pca }: { pca: PcaPayload }) {
           {choose(y, setY, "Scores y axis")}
           <span className="mono" style={{ fontSize: 9.5, color: "var(--ink3)" }}>
             Hotelling T² {Math.round((1 - pca.diagnostics.alpha) * 100)}%
+            {pca.classification?.observed_class ? " · outlined beyond it" : ""}
           </span>
         </span>
       }
@@ -163,6 +169,9 @@ function Loadings({ pca }: { pca: PcaPayload }) {
         xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
         yaxis: axisLayout(theme, "Loading"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
+        // #436: more than one line says which is which.
+        showlegend: count > 1,
+        legend: LEGEND,
       },
     }),
     [pca, count],
@@ -1243,9 +1252,11 @@ export function ConfusionMatrix({ pca }: { pca: PcaPayload }) {
   const classification = pca.classification;
   if (!classification) return null;
   const sets: [string, string][] = [
-    ["calibration", "Calibration"],
+    // #436: the honest estimate first, where the panel opens; the
+    // calibration table, fitted on the rows it scores, last.
     ["cross_validation", "Cross-validated"],
     ["held_out", "Held out (fold 0)"],
+    ["calibration", "Calibration"],
   ];
   const { classes } = classification;
   return (

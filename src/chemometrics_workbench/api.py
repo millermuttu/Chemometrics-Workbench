@@ -113,6 +113,7 @@ from chemometrics_workbench.project import (
     ProjectError,
     add_dataset,
     apply_roles,
+    class_label,
     config_dir,
     create_project,
     delete_experiment,
@@ -897,6 +898,9 @@ def results_payload(
             "class_column": result.target,
             "classes": result.classes,
             "predicted_class": result.predicted_class,
+            # #436: each calibration row's own class, as a code into `classes`,
+            # so Scores can colour by it; null for a label the model never saw.
+            "observed_class": _observed_class(result, version),
             "confusion": result.confusion,
             # classification.md section 4: derived from each set's matrix, not
             # stored, so the table cannot disagree with it.
@@ -1072,6 +1076,16 @@ def _robust_distances(key: str, scores: bytes, n_components: int) -> NDArray[np.
     # ponytail: per-process memo; vectorise the 500 starts if a first view is too slow.
     values = np.frombuffer(scores, dtype=np.float64).reshape(-1, n_components)
     return outliers.min_cov_det(values).distances
+
+
+def _observed_class(result: EstimatorResult, version: DatasetVersion) -> list[int | None]:
+    """Each calibration row's class as a code into `result.classes` (#436)."""
+    column = result.target or ""
+    labels = version.metadata_columns.get(column) or [
+        class_label(value) for value in version.targets.get(column, [])
+    ]
+    code = {name: index for index, name in enumerate(result.classes)}
+    return [code.get(labels[row]) if row < len(labels) else None for row in result.rows]
 
 
 def _samples(rows: list[int], version: DatasetVersion) -> list[dict[str, Any]]:

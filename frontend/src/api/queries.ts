@@ -297,6 +297,10 @@ export interface PcaPayload {
     class_column: string | null;
     classes: string[];
     predicted_class: number[];
+    /** Each calibration row's own class as a code into `classes` (#436);
+     * null for a label the model never saw. Absent from a cached response
+     * from before it. */
+    observed_class?: (number | null)[];
     /** A logistic regression's (#380): n x K, columns in `classes` order. */
     probabilities?: number[][];
     /** `calibration`, and below a split `cross_validation` and `held_out`:

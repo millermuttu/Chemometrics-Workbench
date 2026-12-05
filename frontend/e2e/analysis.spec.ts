@@ -161,6 +161,44 @@ test("a decomposition tab is unchanged, and shows none of the regression panels"
   }
 });
 
+test("a PLS-DA's scores are coloured by class with a legend, and CV confusion opens first (#436)", async ({
+  page,
+}) => {
+  // Read-only. The seeded PLS-DA is on fat_class: two classes.
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS-DA 5 LV/ }).first().dblclick();
+  const served = await (
+    await page.request.get("/api/results/plsda_d", { headers: { Authorization: "Bearer e2e-token" } })
+  ).json();
+  const classes = served.classification.classes as string[];
+
+  const scores = page.getByTestId("scores-plot");
+  await expect(scores.locator(".legend")).toBeVisible();
+  for (const name of classes) {
+    await expect(scores.locator(".legend .traces", { hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
+  }
+  // Every sample is in exactly one class's trace.
+  const drawn = await scores.evaluate((element) =>
+    (element as unknown as { data: { name?: string; text?: string[] }[] }).data
+      .filter((trace) => trace.text)
+      .map((trace) => ({ name: trace.name, n: trace.text!.length })),
+  );
+  expect(drawn.map((trace) => trace.name)).toEqual(classes);
+  expect(drawn.reduce((total, trace) => total + trace.n, 0)).toBe(served.samples.length);
+
+  const loadings = page.getByTestId("loadings-plot");
+  await expect(loadings.locator(".legend .traces")).toHaveCount(2);
+
+  // The cross-validated table is where the panel opens, unscrolled.
+  const panel = page.getByTestId("confusion-matrix");
+  const table = page.getByTestId("confusion-cross_validation");
+  await expect(table).toBeInViewport();
+  const [inside, outer] = [(await table.boundingBox())!, (await panel.boundingBox())!];
+  expect(inside.y + inside.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+  expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
+});
+
 test("a classification tab tallies its classes, and is read by accuracy", async ({ page }) => {
   // #185. The seeded PLS-DA sits below the ten-fold split beside the PLS, on
   // `fat_class` - Tecator's fat above its median. Every regression panel

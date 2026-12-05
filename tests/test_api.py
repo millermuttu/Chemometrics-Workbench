@@ -1113,7 +1113,10 @@ def test_a_number_coded_class_is_made_a_class_and_a_classifier_runs_on_it(
         assert time.monotonic() < deadline, status
         time.sleep(0.01)
     assert status["status"] == "succeeded", status
-    assert client.get("/api/results/lda").json()["classification"]["classes"] == ["1", "2"]
+    classification = client.get("/api/results/lda").json()["classification"]
+    assert classification["classes"] == ["1", "2"]
+    # #436: each sample's own class, by code, which Scores colours by.
+    assert classification["observed_class"] == [0, 1, 0, 1, 0, 1, 0, 1]
 
 
 def test_a_class_is_made_a_target_and_an_identifier_ignored(client: TestClient) -> None:
