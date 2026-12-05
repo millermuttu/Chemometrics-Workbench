@@ -41,7 +41,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -77,6 +77,7 @@ __all__ = [
     "DatasetEntry",
     "ProjectError",
     "add_dataset",
+    "apply_roles",
     "config_dir",
     "create_project",
     "delete_experiment",
@@ -97,6 +98,7 @@ __all__ = [
     "read_model",
     "read_models",
     "read_pipeline",
+    "read_role",
     "resolve_inside",
     "write_array",
     "write_cache_index",
@@ -614,11 +616,21 @@ def role_of(version: DatasetVersion, column: str) -> ColumnRole:
     values - the rule `shell/classColumns.ts` applied before roles could be
     chosen - and a group otherwise.
     """
-    if column in version.targets:
-        return "target"
     if column in version.column_roles:
         return version.column_roles[column]
-    return "class" if len(set(version.metadata_columns[column])) >= 2 else "group"
+    return read_role(column, version.targets, version.metadata_columns)
+
+
+def read_role(
+    column: str, targets: dict[str, list[float]], metadata: dict[str, list[str]]
+) -> ColumnRole:
+    """The role a column has as a reader read it, before anyone chose one:
+    numeric reference values are a target, and a metadata column is a class
+    when it has two or more values and a group otherwise (#433: the import
+    preview shows this, so it names what the import will make)."""
+    if column in targets:
+        return "target"
+    return "class" if len(set(metadata[column])) >= 2 else "group"
 
 
 def _label(value: float) -> str:
@@ -626,33 +638,22 @@ def _label(value: float) -> str:
     return str(int(value)) if float(value).is_integer() else repr(float(value))
 
 
-def derive_roles(
-    directory: str | os.PathLike[str], parent: DatasetVersion, roles: dict[str, ColumnRole]
-) -> DatasetVersion:
-    """A new version of `parent`'s dataset with the columns `roles` names given those roles (#371).
-
-    The spectra are the parent's, so the array and its hash are reused; what
-    changes is which columns are targets and which are metadata, and that is
-    what a run on the new version reads. `role_changes` records what changed
-    and `derived_from` from what, so the change is lineage and is undone by
-    pointing the pipeline back at the parent.
+def apply_roles(
+    targets: dict[str, list[float]],
+    metadata: dict[str, list[str]],
+    chosen: dict[str, Literal["class", "group"]],
+    ids: list[str],
+    changes: dict[str, ColumnRole],
+) -> tuple[dict[str, list[float]], dict[str, list[str]], dict[str, Literal["class", "group"]]]:
+    """Columns moved to the roles `changes` names: what a version's targets,
+    metadata and chosen roles become (#371). Shared by a derived version and
+    an import with roles chosen in the preview (#433), so the two cannot
+    disagree about what a role means.
     """
-    path = Path(directory)
-    known = set(parent.targets) | set(parent.metadata_columns)
-    unknown = sorted(set(roles) - known)
-    if unknown:
-        raise ProjectError(
-            f"version {parent.version} has no column {', '.join(map(repr, unknown))}. "
-            f"It has: {', '.join(sorted(known)) or 'none'}."
-        )
-    changes = {name: role for name, role in roles.items() if role_of(parent, name) != role}
-    if not changes:
-        raise ProjectError("the roles chosen are the roles the columns already have.")
 
-    targets = dict(parent.targets)
-    metadata = dict(parent.metadata_columns)
-    chosen = dict(parent.column_roles)
-    ids = parent.sample_ids or [f"row {row + 1}" for row in range(parent.n_samples)]
+    targets = dict(targets)
+    metadata = dict(metadata)
+    chosen = dict(chosen)
     for name, role in changes.items():
         if role == "ignore":
             targets.pop(name, None)
@@ -679,7 +680,36 @@ def derive_roles(
                     "sample), and a classifier needs two to separate."
                 )
             metadata[name] = labels
-            chosen[name] = role
+            chosen[name] = "class" if role == "class" else "group"
+    return targets, metadata, chosen
+
+
+def derive_roles(
+    directory: str | os.PathLike[str], parent: DatasetVersion, roles: dict[str, ColumnRole]
+) -> DatasetVersion:
+    """A new version of `parent`'s dataset with the columns `roles` names given those roles (#371).
+
+    The spectra are the parent's, so the array and its hash are reused; what
+    changes is which columns are targets and which are metadata, and that is
+    what a run on the new version reads. `role_changes` records what changed
+    and `derived_from` from what, so the change is lineage and is undone by
+    pointing the pipeline back at the parent.
+    """
+    path = Path(directory)
+    known = set(parent.targets) | set(parent.metadata_columns)
+    unknown = sorted(set(roles) - known)
+    if unknown:
+        raise ProjectError(
+            f"version {parent.version} has no column {', '.join(map(repr, unknown))}. "
+            f"It has: {', '.join(sorted(known)) or 'none'}."
+        )
+    changes = {name: role for name, role in roles.items() if role_of(parent, name) != role}
+    if not changes:
+        raise ProjectError("the roles chosen are the roles the columns already have.")
+    ids = parent.sample_ids or [f"row {row + 1}" for row in range(parent.n_samples)]
+    targets, metadata, chosen = apply_roles(
+        parent.targets, parent.metadata_columns, parent.column_roles, ids, changes
+    )
 
     entry = next(
         (e for e in read_datasets(path) if e.dataset.dataset_id == parent.dataset_id), None

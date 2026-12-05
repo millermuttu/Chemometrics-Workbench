@@ -254,9 +254,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test imports meat.csv, finds meat under class, sets supplier to group before import, and finds it as a group column in v1"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/433_import-preview-roles. uv run pytest 1066 passed; ruff check, ruff format --check, mypy clean. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; full playwright suite 123 passed. tests/test_api.py 'the preview names each column by the role the import gives it' (meat.csv: meat and supplier are class; head.axis starts 1867.864) and 'roles chosen in the preview are the roles v1 has' (supplier as group gives v1 column_roles {supplier: group}; meat as target and an unknown column are refused 422) both fail with src/ stashed. walkthrough.spec.ts 'the preview names each column's role, and one changed there is v1's (#433)' imports docs/examples/meat.csv, finds Role of meat = class, header 1868 and range 1868–1005 cm-1, sets supplier to group before import, and finds supplier = group in the v1 dataset view with no v2; fails with src/ and frontend/src stashed (Expected class).",
+      "notes": "The preview response gains roles (column to role, from read_role, the rule role_of already used) and head.axis (axis values of the shown columns); both come from reading the file as the import will, so the preview reads the whole file once more (ponytail comment in api.import_preview). POST /import takes a roles form field; changes are applied with apply_roles, extracted from derive_roles so an import and a derived version share one meaning of each role. Axis values print to whole numbers at or above 100. docs/examples/pca.md line 30 (fat_class 'as metadata') is #423's to fix."
     },
     {
       "id": "run-identity",

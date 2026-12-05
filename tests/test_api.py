@@ -151,12 +151,13 @@ def test_preview_returns_the_readers_detection_in_the_published_shape(
     body = client.post("/api/import/preview", files=upload("tecator_subset.csv")).json()
 
     published = fixture("import_preview")
-    assert set(body) == set(published)
+    # The roles the import will give the columns are added since the contract (#433).
+    assert set(body) == set(published) | {"roles"}
     assert set(body["source"]) == set(published["source"])
     # The axis kind is the one field added since the contract (#336).
     assert set(body["detected"]) == set(published["detected"]) | {"axis_kind"}
     assert set(body["detected"]["axis"]) >= {"kind", "unit", "start", "end", "reconstructed"}
-    assert set(body["head"]) == set(published["head"])
+    assert set(body["head"]) == set(published["head"]) | {"axis"}
 
     assert body["source"]["filename"] == "tecator_subset.csv"
     assert body["source"]["reader"] == "delimited"
@@ -217,6 +218,47 @@ def test_import_writes_the_array_through_the_store_and_records_a_version(
     assert stored.exists()
     assert np.load(stored).dtype == np.float64
     assert read_array(project, version["array_path"]).shape == (8, 12)
+
+
+def test_the_preview_names_each_column_by_the_role_the_import_gives_it(
+    client: TestClient,
+) -> None:
+    """#433: label columns are classes, not targets, and the headers are the axis."""
+    meat = Path(__file__).parent.parent / "docs" / "examples" / "meat.csv"
+    preview = client.post(
+        "/api/import/preview", files={"file": ("meat.csv", meat.read_bytes())}
+    ).json()
+    assert preview["roles"] == {"meat": "class", "supplier": "class"}
+    assert preview["head"]["axis"][0] == pytest.approx(1867.864)
+    assert len(preview["head"]["axis"]) == len(preview["head"]["rows"][0])
+
+    tecator = client.post("/api/import/preview", files=upload("tecator_subset.csv")).json()
+    assert {role for role in tecator["roles"].values()} <= {"target", "class", "group"}
+    assert "target" in tecator["roles"].values()
+
+
+def test_roles_chosen_in_the_preview_are_the_roles_v1_has(client: TestClient) -> None:
+    """#433: a role is set before import, not by deriving a v2 after it."""
+    meat = Path(__file__).parent.parent / "docs" / "examples" / "meat.csv"
+    files = {"file": ("meat.csv", meat.read_bytes())}
+    entry = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"supplier": "group"})}
+    ).json()
+    version = entry["versions"][0]
+    assert version["version"] == 1
+    assert version["column_roles"] == {"supplier": "group"}
+    assert set(version["metadata_columns"]) == {"meat", "supplier"}
+
+    refused = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"meat": "target"})}
+    )
+    assert refused.status_code == 422
+    assert "not a number" in refused.json()["error"]["message"]
+    unknown = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"colour": "group"})}
+    )
+    assert unknown.status_code == 422
+    assert "no column 'colour'" in unknown.json()["error"]["message"]
 
 
 def test_the_committed_dataset_is_read_back_from_disk_after_a_restart(

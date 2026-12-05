@@ -92,7 +92,10 @@ export interface ImportPreview {
      * alone (#336); absent when the file states its unit. */
     axis_kind?: Detected<string>;
   };
-  head: { sample_ids: string[]; rows: number[][] };
+  /** The axis values of the columns in `rows` (#433). */
+  head: { sample_ids: string[]; rows: number[][]; axis?: number[] };
+  /** The role the import gives each non-spectral column (#433). */
+  roles?: Record<string, ColumnRole>;
 }
 
 export interface DatasetEntry {
@@ -419,10 +422,19 @@ export function useImportPreview() {
 export function useImportDataset() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, corrections }: { file: File; corrections: Record<string, string> }) => {
+    mutationFn: ({
+      file,
+      corrections,
+      roles = {},
+    }: {
+      file: File;
+      corrections: Record<string, string>;
+      roles?: Record<string, ColumnRole>;
+    }) => {
       const body = new FormData();
       body.append("file", file);
       body.append("corrections", JSON.stringify(corrections));
+      body.append("roles", JSON.stringify(roles));
       return api<DatasetEntry>("/import", { method: "POST", body });
     },
     onSuccess: () => {

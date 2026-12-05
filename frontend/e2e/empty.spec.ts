@@ -211,13 +211,13 @@ test("a MAT-file previews its matrix, turned the right way, and another can be c
     path.resolve(import.meta.dirname, "../../tests/fixtures/readers/mat/mlnir_slice.mat"),
   );
   await expect(page.getByText("mlnir_slice.mat")).toBeVisible();
-  await expect(page.getByLabel("Matrix")).toHaveValue("matrixXNirSpectrumData");
+  await expect(page.getByLabel("Matrix", { exact: true })).toHaveValue("matrixXNirSpectrumData");
   await expect(page.getByLabel("Orientation")).toHaveValue("samples_in_columns");
   await expect(page.getByLabel("Axis from")).toHaveValue("matrixXNirSpectrumDataAxis");
   await expect(page.getByText("matrixYNirPropertyDensityNormalized")).toBeVisible();
   await expect(page.getByRole("button", { name: "Import 12 × 53" })).toBeVisible();
 
-  await page.getByLabel("Matrix").selectOption("matrixXNirSpectrumDerivative");
+  await page.getByLabel("Matrix", { exact: true }).selectOption("matrixXNirSpectrumDerivative");
   await expect(page.getByRole("button", { name: "Import 12 × 52" })).toBeVisible();
   await expect(page.getByLabel("Axis from")).toHaveValue("matrixXNirSpectrumDerivativeAxis");
   await page.getByRole("button", { name: "Cancel" }).click();
