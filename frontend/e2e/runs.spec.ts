@@ -63,7 +63,10 @@ test("a run shows in all three places, and cancelling stops it", async ({ page }
   // `.status` is the run status bar; a second role="status" carries the stale
   // banner, and DOM order puts that one first.
   const status = page.locator(".status");
-  await page.getByRole("button", { name: "Run pipeline" }).click();
+  // #416: started and cancelled from the keyboard; the buttons share the
+  // handlers. The canvas has focus, not a field, so the keys are the shell's.
+  await page.locator(".react-flow__pane").click();
+  await page.keyboard.press("ControlOrMeta+Enter");
 
   // Watched while the run is on, not demanded at an instant. Each of these is
   // present for as long as the thing it describes lasts, which is a fraction
@@ -102,7 +105,7 @@ test("a run shows in all three places, and cancelling stops it", async ({ page }
   expect(sawRunningNode, `a node showed as running - ${observed}`).toBe(true);
   expect(cancellable, `the run was still on to be cancelled - ${observed}`).toBe(true);
 
-  await status.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Escape");
   await expect(status).toContainText("Cancelled");
 
   // Cancelled means stopped: the bar does not move on afterwards, and the tab

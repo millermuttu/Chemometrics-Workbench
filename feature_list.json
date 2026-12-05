@@ -402,9 +402,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test drives each shortcut and opens the overlay"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-06, feature/416_shortcuts. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 196 passed; pnpm build built. e2e/shortcuts.spec.ts (seeded) presses ? and finds the 'Keyboard shortcuts' dialog listing run, cancel, close and fit, Esc closes it; Ctrl/Cmd+B and +I fold and unfold the outline and inspector; Ctrl/Cmd+PageDown/PageUp move between the pipeline and a PCA tab; Alt+W closes the tab; F restores the fitted viewport after a wheel zoom; Delete on a focused PCA node opens 'Remove PCA 5 PC?' (cancelled); ? typed into the N components field is a character and opens nothing. Fails with frontend/src stashed (no dialog). runs.spec.ts 'a run shows in all three places, and cancelling stops it' now starts the run with Ctrl/Cmd+Enter and cancels it with Esc: runs project 11 passed. seeded, empty and walkthrough projects 115 passed.",
+      "notes": "src/shell/shortcuts.tsx holds the list, the typing guard (text fields, selects, dialogs) and the overlay. Shell binds run, cancel, close (Ctrl/Cmd+W or Alt+W, since browsers keep Ctrl+W), next/previous tab, and the two toggles through one window listener read from a ref. The canvas binds F and Delete/Backspace; Delete acts on the node with keyboard focus, because a click on a node opens its tab and the canvas is gone. React Flow's own silent delete key is off."
     },
     {
       "id": "run-notices",

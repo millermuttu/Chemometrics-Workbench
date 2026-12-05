@@ -43,6 +43,7 @@ import { ConfirmDialog } from "@/shell/ConfirmDelete";
 import { nodeLabel, nodeLabels } from "@/shell/Sidebar";
 
 import "@xyflow/react/dist/style.css";
+import { typing } from "@/shell/shortcuts";
 
 /** The signature screen: the pipeline as a graph.
  *
@@ -245,6 +246,31 @@ export function PipelineCanvas({
     if (count > 0) void flow.current?.fitView();
   }, [count]);
 
+  // #416: F fits the canvas; Delete or Backspace asks to remove the node
+  // that has keyboard focus. Focus rather than a click, because a click on a
+  // node opens its tab and the canvas with it is gone.
+  const removable = useRef(new Set<string>());
+  removable.current = new Set(nodes.filter((node) => node.type !== "source").map((node) => node.id));
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || typing(event) || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === "f" || event.key === "F") {
+        event.preventDefault();
+        void flow.current?.fitView();
+        return;
+      }
+      if (event.key !== "Delete" && event.key !== "Backspace") return;
+      const id = (document.activeElement as HTMLElement | null)
+        ?.closest<HTMLElement>(".react-flow__node")
+        ?.getAttribute("data-id");
+      if (!id || !removable.current.has(id)) return;
+      event.preventDefault();
+      setRemoving(id);
+    };
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
   /** An edit that a rule refuses says so, rather than throwing into the void. */
   const edit = (apply: () => PipelineNode[]) => {
     try {
@@ -264,6 +290,9 @@ export function PipelineCanvas({
           nodeTypes={NODE_TYPES}
           fitView
           nodesConnectable
+          // #416: the canvas's own Delete is the confirmed one above, not
+          // React Flow's silent removal.
+          deleteKeyCode={null}
           onNodesChange={(changes: NodeChange[]) => {
             // Only positions. React Flow also reports selection, dimensions
             // and removal here, and this canvas derives all three from the
