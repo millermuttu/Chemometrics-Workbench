@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 
-import type { DatasetEntry } from "@/api/queries";
+import type { DatasetEntry, ExperimentRow } from "@/api/queries";
 import {
   DELETED_EVENT,
   sourceVersionOf,
@@ -38,6 +38,7 @@ import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
 import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
 import { nodeMetrics } from "@/shell/nodeMetrics";
+import { MOST, Notices, type Notice } from "@/shell/Notices";
 import { mod, ShortcutsOverlay, typing } from "@/shell/shortcuts";
 import { emptyTabs, restorable, tabsReducer, type Tab, type TabState } from "@/shell/tabs";
 import { classColumns as classColumnsOf } from "@/shell/classColumns";
@@ -387,7 +388,34 @@ export function Shell() {
     void queryClient.invalidateQueries({ queryKey: ["experiments"] });
   }, [settled, jobId, queryClient]);
 
+  // #417: a run that ends while its user is on another tab says so. Once
+  // per job; the pipeline tab already shows the end on its nodes.
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const noticed = useRef(new Set<string>());
+  const activeKind = state.tabs.find((tab) => tab.id === state.activeId)?.kind;
+  useEffect(() => {
+    const ended = job.data;
+    if (!jobId || !settled || !ended || noticed.current.has(jobId)) return;
+    noticed.current.add(jobId);
+    if (activeKind === "pipeline") return;
+    setNotices((current) =>
+      [
+        ...current,
+        {
+          jobId,
+          before: runsBefore.current,
+          status: ended.status,
+          nodeId: ended.node_id,
+          message: ended.message,
+        },
+      ].slice(-MOST),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled, jobId]);
+
   const saving = useIsMutating({ mutationKey: SAVE_PIPELINE });
+  /** #417: the runs listed when the current one was started. */
+  const runsBefore = useRef(new Set<string>());
   const startRun = useCallback(async () => {
     // #291: a click can land before the disabled state renders, so the run
     // also waits for any save still in flight before it is posted.
@@ -395,6 +423,9 @@ export function Shell() {
     while (queryClient.isMutating({ mutationKey: SAVE_PIPELINE }) > 0) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    runsBefore.current = new Set(
+      (queryClient.getQueryData<ExperimentRow[]>(["experiments"]) ?? []).map((row) => row.experiment_id),
+    );
     const started = await run.mutateAsync();
     setJobId(started.job_id);
     setStartedAt(Date.now());
@@ -740,6 +771,12 @@ export function Shell() {
 
 
       {showShortcuts ? <ShortcutsOverlay onClose={() => setShowShortcuts(false)} /> : null}
+
+      <Notices
+        notices={notices}
+        onOpen={(id, title) => open({ id, kind: "experiment", title }, false)}
+        onDismiss={(id) => setNotices((current) => current.filter((notice) => notice.jobId !== id))}
+      />
 
       <StatusBar
         job={job.data}

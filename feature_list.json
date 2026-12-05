@@ -421,9 +421,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test starts a run, switches tab and sees the notice; a failing run's notice names the node"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-06, feature/417_run-notices. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 196 passed; pnpm build built. runs.spec.ts 'a train/test split runs' starts a run, switches to the PLS tab, finds 'Run N finished' in the corner, clicks it to open the run (experiment-view) and finds the notice gone. 'the failure names its cause' finds 'Run N failed at node pca_e: 12 components were asked…', still there after 9 s, gone on Dismiss. The failure test fails with frontend/src stashed. runs, seeded, empty and walkthrough projects: 125 passed, 1 failed (pipeline.spec.ts 'a node that has been run is complete', passed on --last-failed; #451 commented).",
+      "notes": "src/shell/Notices.tsx draws the corner stack in an aria-live region, at most three, a finished run's gone after 8 s and a failure's until dismissed; a click opens the run. Shell adds one when its run settles and the active tab is not the pipeline. A job carries its pipeline's id, so the run is found as the one the experiments list gained since the run started. Deviation: only pipeline runs notify. An import is one synchronous request, not a job, and a permutation test is polled by its own panel, which is unmounted once its tab is left; notifying for it would mean moving its polling into the shell."
     },
     {
       "id": "example-dataset",
