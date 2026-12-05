@@ -326,9 +326,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test opens a derivative node in Both and finds two y-axes whose ranges each fit their layer"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/437_spectra-both-axes. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 191 passed (traces.test.ts: dark opacity above light); pnpm build built; spectra.spec.ts 7 passed. 'Both stacks raw over processed, each on a y-axis that fits it (#437)' opens SG d1 w11 in Both, finds the visible Layers label, and checks that yaxis (processed) and yaxis2 (raw) each cover their own layer's data with a range under twice its span, and that the raw panel sits above the processed one. With frontend/src stashed it fails at the Layers label; with the label assertion also dropped it fails at the axes (yaxis2 undefined: one axis). Full playwright suite 126 passed, 1 failed (inspector.spec.ts 'a k-fold is grouped…', passed on --last-failed): #451.",
+      "notes": "SpectraView's Plot takes an axis per payload: in Both, raw goes on yaxis2 (domain 0.53–1) over processed on yaxis (0–0.47), both on one x-axis, each labelled raw/processed with its own ordinate; the raw layer is no longer faded. spectraTraces takes dark, giving unselected lines 0.45 opacity in the dark theme rather than 0.22. A visible 'Layers' label precedes the control."
     },
     {
       "id": "canvas-unsaved",

@@ -29,7 +29,9 @@ function Plot({
   selected,
   onPick,
 }: {
-  payloads: { payload: SpectraPayload; faded: boolean }[];
+  /** `y2` is the upper panel of Both (#437): the raw spectra on their own
+   * y-axis above the processed ones, both on the one x-axis. */
+  payloads: { payload: SpectraPayload; faded: boolean; axis?: "y" | "y2" }[];
   selected: number[];
   onPick: (index: number) => void;
 }) {
@@ -48,10 +50,25 @@ function Plot({
     const theme = readTheme(element);
     const primary = payloads[0].payload;
 
-    const data = payloads.flatMap(({ payload, faded }) => [
-      ...(payload.decimation.banded ? bandTraces(payload, theme, { faded }) : []),
-      ...spectraTraces(payload, theme, { selected, faded }),
-    ]);
+    const dark = themeName === "t-dark";
+    const data = payloads.flatMap(({ payload, faded, axis = "y" }) =>
+      [
+        ...(payload.decimation.banded ? bandTraces(payload, theme, { faded }) : []),
+        ...spectraTraces(payload, theme, { selected, faded, dark }),
+      ].map((trace) => ({ ...trace, yaxis: axis })),
+    );
+    const upper = payloads.find(({ axis }) => axis === "y2")?.payload;
+    const lower = payloads.find(({ axis = "y" }) => axis === "y")?.payload ?? primary;
+    const stacked = upper
+      ? {
+          yaxis: { ...axisLayout(theme, `processed · ${lower.ordinate.label}`), domain: [0, 0.47] },
+          yaxis2: {
+            ...axisLayout(theme, `raw · ${upper.ordinate.label}`),
+            domain: [0.53, 1],
+            anchor: "x",
+          },
+        }
+      : { yaxis: axisLayout(theme, primary.ordinate.label) };
 
     void Plotly.react(
       element,
@@ -59,7 +76,7 @@ function Plot({
       {
         ...baseLayout(theme),
         xaxis: axisLayout(theme, `${primary.axis.kind} (${primary.axis.unit ?? ""})`),
-        yaxis: axisLayout(theme, primary.ordinate.label),
+        ...stacked,
       },
       PLOT_CONFIG,
     ).then(() => {
@@ -206,9 +223,10 @@ function SpectraPlotView({
       ? [{ payload: raw.data, faded: false }]
       : layer === "processed"
         ? [{ payload: processed.data, faded: false }]
-        : [
-            { payload: raw.data, faded: true },
-            { payload: processed.data, faded: false },
+        : // #437: one axis made a derivative a flat line under absorbance.
+          [
+            { payload: raw.data, faded: false, axis: "y2" as const },
+            { payload: processed.data, faded: false, axis: "y" as const },
           ];
 
   const { decimation } = primary;
@@ -228,6 +246,9 @@ function SpectraPlotView({
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className="ilabel" aria-hidden="true">
+            Layers
+          </span>
           <Segmented layer={isSource ? "raw" : layer} onChange={setLayer} disabled={isSource} />
           <span
             className="mono"
