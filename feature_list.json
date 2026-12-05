@@ -217,9 +217,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test opens a not-run node, finds no alert role and a Run button, runs from it, and finds results without reopening the tab"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/431_not-run-state. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; runs.spec.ts 10 passed: 'a node that has never been run says so' finds the neutral not-run state naming PCA 5 PC and SNV, a 'Run to compute PCA 5 PC' button and no alert role; 'a node that has not run is run from its own tab, which fills in by itself (#431)' adds an unrun PCA 3 PC, opens it, clicks Run in the tab and finds the scores plot in the same tab without reopening. Both fail with src/ stashed. Full playwright suite 121 passed, 1 failed (pipeline.spec.ts 'selecting a node focuses its tab', passed on --last-failed); that intermittent failure is #451.",
+      "notes": "A 404 from a node's result or spectra renders NotRun (states/NotRun.tsx): neutral, names the node, and a Run button whose accessible name is 'Run to compute <node>' so it does not collide with the toolbar's Run pipeline. Other errors stay CannotLoad. The tab fills in through the shell's existing refetch when a run settles."
     },
     {
       "id": "run-button-state",
@@ -523,8 +523,24 @@
       "notes": ""
     },
     {
-      "id": "docs-phase-8",
+      "id": "seeded-e2e-flake",
       "priority": 28,
+      "area": "frontend",
+      "issue": 451,
+      "title": "Seeded e2e project: one toBeVisible fails per full run, a different test each time",
+      "depends_on": [],
+      "user_visible_behavior": "None directly: the local and dev-into-main e2e runs pass without a rerun.",
+      "verification": [
+        "cd frontend && pnpm build && pnpm exec playwright test --project seeded - five full runs in a row pass",
+        "pnpm exec playwright test e2e/pipeline.spec.ts --repeat-each 3 - passes"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "Found 2026-12-05 while verifying #415, #430, #431: three different seeded tests each failed once and passed on rerun; pipeline.spec.ts tests are not repeat-safe on dev either."
+    },
+    {
+      "id": "docs-phase-8",
+      "priority": 29,
       "area": "docs",
       "issue": 423,
       "title": "Phase 8 docs: projects, deleting, shortcuts",
@@ -545,7 +561,7 @@
     },
     {
       "id": "phase-8-exit-run",
-      "priority": 29,
+      "priority": 30,
       "area": "release",
       "issue": 424,
       "title": "Phase 8 exit run",
@@ -589,7 +605,7 @@
     },
     {
       "id": "signed-packages",
-      "priority": 30,
+      "priority": 31,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",

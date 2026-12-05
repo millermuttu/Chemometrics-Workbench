@@ -49,6 +49,7 @@ import { applySelection } from "@/canvas/edits";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
 import { CannotLoad } from "@/states/CannotLoad";
+import { NotRun, notRun } from "@/states/NotRun";
 
 /** One analysis tab, a grid of titled panels - the artboard's answer to open
  * design question 11.1, and the layout Phase 2's predicted-vs-measured panel
@@ -1594,6 +1595,7 @@ export function AnalysisResults({
   // A node with no result answers 404, and this used to render as a loading
   // message that never resolved (#181). The server's sentence says what to do.
   if (results.isError) {
+    if (notRun(results.error)) return <NotRun title={title} onRun={onRun} />;
     return <CannotLoad error={results.error} />;
   }
   if (!results.data) {

@@ -15,8 +15,8 @@ export function CannotLoad({ error }: { error: unknown }) {
   const api = error instanceof ApiError ? error : null;
   const unauthorised = api?.status === 401;
   const unreachable = !api;
-  // A 404 from a node endpoint means the node has no result yet - not a fault,
-  // and not something reloading fixes (#181).
+  // A node endpoint's 404 is drawn by NotRun (#431); one that reaches here is
+  // something else missing, and reloading does not fix it either (#181).
   const missing = api?.status === 404;
 
   const heading = unauthorised
@@ -38,7 +38,7 @@ export function CannotLoad({ error }: { error: unknown }) {
     : unreachable
       ? "Start the server again, then reload this window."
       : missing
-        ? "Run the pipeline, then open this tab again."
+        ? "Run the pipeline to compute it."
         : "Reload the window. If it keeps failing, restart the application.";
 
   return (

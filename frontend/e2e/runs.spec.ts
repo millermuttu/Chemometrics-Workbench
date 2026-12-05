@@ -37,17 +37,22 @@ test("a node that has never been run says so, rather than loading forever", asyn
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
 
+  // #431: not having run is the normal state of a new node, so it is neutral -
+  // no alert, the node named, and a way to run.
   await outline.getByRole("button", { name: /PCA 5 PC/ }).first().dblclick();
-  const results = page.getByTestId("cannot-load");
+  const results = page.getByTestId("not-run");
   await expect(results).toBeVisible();
-  await expect(results).toContainText("Nothing to show yet");
-  await expect(results).toContainText("has no fitted result yet");
+  await expect(results).toContainText("PCA 5 PC");
+  await expect(results).toContainText("has not run yet");
+  await expect(results.getByRole("button", { name: "Run to compute PCA 5 PC" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Loading results…")).toHaveCount(0);
 
   await outline.getByRole("button", { name: /^SNV/ }).first().dblclick();
-  const spectra = page.getByTestId("cannot-load");
+  const spectra = page.getByTestId("not-run");
   await expect(spectra).toBeVisible();
-  await expect(spectra).toContainText("has no result yet");
+  await expect(spectra).toContainText("SNV");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Loading spectra…")).toHaveCount(0);
 });
 
@@ -387,4 +392,44 @@ test("a model saved from the analysis tab appears in the outline", async ({ page
   });
   expect(served.map((model) => model.name)).toEqual(["Fat, mean centre only"]);
   expect(served[0].artifact_path).toMatch(/^models\/.+\.cwmodel$/);
+});
+
+test("a node that has not run is run from its own tab, which fills in by itself (#431)", async ({
+  page,
+}) => {
+  // After the file's other runs, so a new node is the one thing not computed.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes as { id: string; type: string; inputs: string[] }[];
+  const source = original.find((node) => node.type === "source")!;
+  try {
+    const saved = await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: {
+        nodes: [
+          ...original,
+          { id: "pca_new", type: "estimator", inputs: [source.id], spec: { kind: "pca", n_components: 3 } },
+        ],
+      },
+    });
+    expect(saved.status()).toBe(200);
+    await page.reload();
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await outline.getByRole("button", { name: /PCA 3 PC/ }).first().dblclick();
+    const waiting = page.getByTestId("not-run");
+    await expect(waiting).toContainText("PCA 3 PC has not run yet");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await waiting.getByRole("button", { name: "Run to compute PCA 3 PC" }).click();
+    // The same tab, never reopened.
+    await expect(page.getByTestId("scores-plot")).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId("not-run")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: /PCA 3 PC/ })).toHaveCount(1);
+  } finally {
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
 });
