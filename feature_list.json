@@ -68,9 +68,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test re-runs an open results tab and finds traces in every plot, and toggles the theme and finds every plot's background matching; both fail before the change"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/428_plot-redraw. Cause found by a probe: Chrome logged 'WARNING: Too many active WebGL contexts. Oldest context will be lost.' and the Scores canvas reported isContextLost() true after three re-runs; usePlot purged and recreated every plot on each change, spending a new WebGL context per redraw. The theme was never in usePlot's or SpectraView's dependencies. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 187 passed; pnpm build built; pnpm exec playwright test 114 passed (7.5m) with #442's fix in. analysis.spec.ts 'an open tab's plots take a theme change without a remount (#428)' fails with src/ stashed (Expected: not \"#fff\"); 'an open tab's plots survive repeated Apply and re-run (#428)' fails with src/ stashed (Received 10 replaced canvases: scores-plot, loadings-plot, vip-plot, ...) and passes after.",
+      "notes": "Plots redraw in place with Plotly.react and are purged only on unmount; a ThemeName context from the shell is in both hooks' dependencies. Whether an evicted context lands on a visible plot depends on garbage collection, so the test asserts the canvas is kept, with no lost context as the symptom check. Chrome still logs the warning while purged tabs await collection; no live plot loses its context. The full suite first exposed #442, fixed separately."
     },
     {
       "id": "stale-outliers",

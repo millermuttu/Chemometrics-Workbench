@@ -6,6 +6,12 @@
  * both palettes precisely because the density envelope is a designed element.
  */
 
+import { createContext } from "react";
+
+/** The shell's theme class, for plots to redraw on. `readTheme` reads the
+ * colours from the DOM; this only says when they changed (#428). */
+export const ThemeName = createContext("t-light");
+
 export interface PlotTheme {
   ink: string;
   ink3: string;

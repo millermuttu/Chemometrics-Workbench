@@ -1,8 +1,8 @@
 import Plotly from "plotly.js-gl2d-dist-min";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSpectra, type SpectraPayload } from "@/api/queries";
-import { PLOT_CONFIG, axisLayout, baseLayout, readTheme } from "@/plot/theme";
+import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme } from "@/plot/theme";
 import { bandTraces, spectraTraces } from "@/plot/traces";
 import { CannotLoad } from "@/states/CannotLoad";
 import { Overloaded } from "@/states/Overloaded";
@@ -40,6 +40,7 @@ function Plot({
 
   // The theme is read out of the DOM rather than passed in, so the plot picks
   // up the palette that is actually applied - including a theme switch.
+  const themeName = useContext(ThemeName);
   useLayoutEffect(() => {
     const element = host.current;
     if (!element || payloads.length === 0) return;
@@ -71,7 +72,7 @@ function Plot({
         if (typeof index === "number") pick.current(index);
       });
     });
-  }, [payloads, selected]);
+  }, [payloads, selected, themeName]);
 
   useEffect(() => {
     const element = host.current;

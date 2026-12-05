@@ -27,6 +27,7 @@ import { PipelineCanvas } from "@/canvas/PipelineCanvas";
 import { AnalysisResults } from "@/screens/analysis/AnalysisResults";
 import { CompareResults } from "@/screens/analysis/CompareResults";
 import { SpectraView } from "@/screens/SpectraView";
+import { ThemeName } from "@/plot/theme";
 import { Inspector } from "@/shell/Inspector";
 import { Sidebar } from "@/shell/Sidebar";
 import { StatusBar } from "@/shell/StatusBar";
@@ -373,6 +374,7 @@ export function Shell() {
   const activeResult = useResults(activeNode?.type === "estimator" ? activeNode.id : undefined);
 
   return (
+    <ThemeName.Provider value={theme}>
     <div className={`app ${theme}`} style={{ position: "relative" }}>
       <div className="tbar">
         <div className="tb-l">
@@ -556,5 +558,6 @@ export function Shell() {
         }}
       />
     </div>
+    </ThemeName.Provider>
   );
 }
