@@ -10,7 +10,8 @@
     "2026-11-02. The sidebar gap (#410) is fixed inside the phase, first, not as a pre-phase fix.",
     "2026-11-02. Timing the exit run is optional.",
     "2026-11-02. Signed packages (#339) carry over, blocked on certificates, and are not in the exit criterion.",
-    "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done."
+    "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done.",
+    "2026-12-05. The usability audit (#411) found 13 friction points outside the planned issues; the maintainer put all 13 into Phase 8 (#428 to #440). The two that block, plot redraw (#428) and the Source dataset (#429), come right after the audit."
   ],
   "status_values": [
     "not_started",
@@ -49,13 +50,50 @@
         "docs/phase-8/usability-audit.md committed: each friction point with screen, expected, observed, screenshot, severity and its issue, walked in the built application at 1440 x 900 in both themes",
         "each in-scope point has an open issue and a feature_list.json entry; out-of-scope points listed with the reason"
       ],
+      "status": "passing",
+      "evidence": "2026-12-05, feature/411_usability-audit. Walked the built application (pnpm build on dev bae4341, python -m chemometrics_workbench.server on two empty scratch projects) in Chrome at 1440 x 900 in both themes, through docs/examples/pca.md, pls.md (export clicks excepted), classification.md steps 1-3, and how-to/outliers.md; validation.md and how-to/variable-selection.md not walked, recorded as such. docs/phase-8/usability-audit.md records each finding with screen, expected, observed, severity and issue, with 8 screenshots in docs/phase-8/audit/. Thirteen new issues opened, #428 to #440, each with a feature_list.json entry (maintainer chose all into Phase 8, 2026-12-05); the rest map onto #413-#423; two deferred with a reason.",
+      "notes": "Quoted numbers all matched: PCA 79.5%/99.5%; PLS RMSECV 2.19 (10), 2.46 (4), 2.44 (w15); PLS-DA Accuracy (CV) 1.000."
+    },
+    {
+      "id": "plot-redraw",
+      "priority": 3,
+      "area": "frontend",
+      "issue": 428,
+      "title": "Open plots redraw on new results or a theme change",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "A results tab that stays open redraws every plot after Apply and re-run and after a theme switch.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test re-runs an open results tab and finds traces in every plot, and toggles the theme and finds every plot's background matching; both fail before the change"
+      ],
       "status": "not_started",
       "evidence": "",
-      "notes": ""
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "source-dataset",
+      "priority": 4,
+      "area": "fullstack",
+      "issue": 429,
+      "title": "The Source node names its dataset and can be pointed at another one",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "The Source node shows its dataset and version; its inspector switches the pipeline onto another dataset version.",
+      "verification": [
+        "uv run pytest - an API test switches the source between two datasets and asserts the refusal",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test imports a second dataset, points the Source at it, runs, and finds its dimensions in the results header"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
     },
     {
       "id": "theme-icon",
-      "priority": 3,
+      "priority": 5,
       "area": "frontend",
       "issue": 412,
       "title": "Theme toggle as a sun/moon icon",
@@ -74,7 +112,7 @@
     },
     {
       "id": "remember-layout",
-      "priority": 4,
+      "priority": 6,
       "area": "frontend",
       "issue": 413,
       "title": "Remember the layout and theme across reloads",
@@ -93,7 +131,7 @@
     },
     {
       "id": "delete-items",
-      "priority": 5,
+      "priority": 7,
       "area": "fullstack",
       "issue": 414,
       "title": "Delete experiments, models and dataset versions; rename experiments",
@@ -113,7 +151,7 @@
     },
     {
       "id": "project-switcher",
-      "priority": 6,
+      "priority": 8,
       "area": "fullstack",
       "issue": 415,
       "title": "Workbench dropdown: switch, create and open projects in place",
@@ -132,8 +170,209 @@
       "notes": ""
     },
     {
+      "id": "stale-labels",
+      "priority": 9,
+      "area": "frontend",
+      "issue": 430,
+      "title": "Node labels stay current after Apply, and a saved model takes the current name",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Tab, results header and inspector show the node's current label; a saved model is registered under it; same-label nodes are told apart.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test applies a parameter change and finds the new label in the tab, header and inspector, and a saved model's registry name matches the node's label"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "not-run-state",
+      "priority": 10,
+      "area": "frontend",
+      "issue": 431,
+      "title": "A node that has not run shows a neutral state",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "A not-run node shows a neutral empty state with a Run button and fills in when the run finishes.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test opens a not-run node, finds no alert role and a Run button, runs from it, and finds results without reopening the tab"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "run-button-state",
+      "priority": 11,
+      "area": "frontend",
+      "issue": 432,
+      "title": "Run pipeline disabled with a reason when there is nothing to run; stale banners clear",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Run pipeline is disabled with its reason on an empty project; an error banner clears when its cause is fixed.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test finds Run disabled with its reason on an empty project, imports, and finds no banner and Run enabled"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "import-preview-roles",
+      "priority": 12,
+      "area": "fullstack",
+      "issue": 433,
+      "title": "Import preview shows and sets column roles",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "The preview groups columns by the role they will get, lets the user change it before import, and heads spectral columns with axis values.",
+      "verification": [
+        "uv run pytest - the import honours roles chosen in the preview",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test imports meat.csv, finds meat under class, sets supplier to group before import, and finds it as a group column in v1"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "run-identity",
+      "priority": 13,
+      "area": "frontend",
+      "issue": 434,
+      "title": "Run views name runs and their metrics",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Compare with and the comparison header name runs as the outline does; a run's scores are grouped by estimator node.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test compares two runs started within a minute and finds both names in the options and header, and a two-estimator run's scores under each node's label"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "flagged-samples",
+      "priority": 14,
+      "area": "frontend",
+      "issue": 435,
+      "title": "Flagged samples: no row shift; ticked samples marked in plots",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Ticking a flagged sample does not move the rows; ticked samples are highlighted in the outlier plots.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test ticks three rows by position and gets three ticks, and finds the ticked samples highlighted in both outlier plots"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "plot-legends",
+      "priority": 15,
+      "area": "frontend",
+      "issue": 436,
+      "title": "Plot legends, and classification scores coloured by class",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Classifier scores are coloured by class with a legend; multi-trace plots have legends; the cross-validated confusion table shows first.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test on a PLS-DA result finds one legend entry per class in Scores, a legend in Loadings, and the cross-validated confusion table visible without scrolling"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "spectra-both-axes",
+      "priority": 16,
+      "area": "frontend",
+      "issue": 437,
+      "title": "Spectra view: raw and processed on their own axes",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Both stacks raw and processed spectra in two panels with their own y-axes.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test opens a derivative node in Both and finds two y-axes whose ranges each fit their layer"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "canvas-unsaved",
+      "priority": 17,
+      "area": "frontend",
+      "issue": 438,
+      "title": "Canvas shows unsaved changes and confirms a removed node",
+      "depends_on": [
+        "usability-audit",
+        "delete-items"
+      ],
+      "user_visible_behavior": "An unsaved-changes marker with Save and Discard; removing a node asks first; the port menu names nodes by label; themed controls.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test adds a node by port, finds the unsaved marker, discards, and finds the canvas as saved; removing a node asks first and cancelling keeps it"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "tuning-curve-pick",
+      "priority": 18,
+      "area": "fullstack",
+      "issue": 439,
+      "title": "The RMSECV curve keeps its range and sets the component count on click",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "The tuning curve keeps its range after a smaller count is chosen; clicking a point sets it and re-runs; the one-SD choice is marked.",
+      "verification": [
+        "uv run pytest - the curve's range does not shrink with the fitted count, and PLS and PCR numbers do not move",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test fits 10, clicks 4, finds the node re-run at 4 with the curve spanning 1-10 and the one-SD marker at the count tests/test_examples.py quotes"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
+      "id": "formatting",
+      "priority": 19,
+      "area": "frontend",
+      "issue": 440,
+      "title": "Number and field formatting",
+      "depends_on": [
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Integer counts without decimals, no negative zero, checkboxes for booleans, consistent label case, plain axis titles, an empty permutation panel until run.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green; unit tests cover the formatter's integer and negative-zero cases",
+        "an e2e test finds a checkbox for Shuffle and 'Wavelength (nm)' on an axis"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+    },
+    {
       "id": "shortcuts",
-      "priority": 7,
+      "priority": 20,
       "area": "frontend",
       "issue": 416,
       "title": "Keyboard shortcuts and a ? overlay",
@@ -153,7 +392,7 @@
     },
     {
       "id": "run-notices",
-      "priority": 8,
+      "priority": 21,
       "area": "frontend",
       "issue": 417,
       "title": "A notice when a run finishes or fails",
@@ -172,7 +411,7 @@
     },
     {
       "id": "example-dataset",
-      "priority": 9,
+      "priority": 22,
       "area": "fullstack",
       "issue": 418,
       "title": "Open an example dataset from the empty project",
@@ -192,7 +431,7 @@
     },
     {
       "id": "parameter-help",
-      "priority": 10,
+      "priority": 23,
       "area": "fullstack",
       "issue": 419,
       "title": "One-line help on every inspector parameter",
@@ -212,7 +451,7 @@
     },
     {
       "id": "error-messages",
-      "priority": 11,
+      "priority": 24,
       "area": "fullstack",
       "issue": 420,
       "title": "Error messages name what failed and what to do",
@@ -231,7 +470,7 @@
     },
     {
       "id": "accessibility",
-      "priority": 12,
+      "priority": 25,
       "area": "frontend",
       "issue": 421,
       "title": "Accessibility pass: focus, labels, contrast",
@@ -251,7 +490,7 @@
     },
     {
       "id": "design-questions",
-      "priority": 13,
+      "priority": 26,
       "area": "docs",
       "issue": 422,
       "title": "Settle the design brief's open questions",
@@ -269,7 +508,7 @@
     },
     {
       "id": "docs-phase-8",
-      "priority": 14,
+      "priority": 27,
       "area": "docs",
       "issue": 423,
       "title": "Phase 8 docs: projects, deleting, shortcuts",
@@ -290,17 +529,30 @@
     },
     {
       "id": "phase-8-exit-run",
-      "priority": 15,
+      "priority": 28,
       "area": "release",
       "issue": 424,
       "title": "Phase 8 exit run",
       "depends_on": [
         "panel-resize-gap",
         "usability-audit",
+        "plot-redraw",
+        "source-dataset",
         "theme-icon",
         "remember-layout",
         "delete-items",
         "project-switcher",
+        "stale-labels",
+        "not-run-state",
+        "run-button-state",
+        "import-preview-roles",
+        "run-identity",
+        "flagged-samples",
+        "plot-legends",
+        "spectra-both-axes",
+        "canvas-unsaved",
+        "tuning-curve-pick",
+        "formatting",
         "shortcuts",
         "run-notices",
         "example-dataset",
@@ -321,7 +573,7 @@
     },
     {
       "id": "signed-packages",
-      "priority": 16,
+      "priority": 29,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",
