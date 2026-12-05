@@ -1,5 +1,5 @@
 import Plotly from "plotly.js-gl2d-dist-min";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   useCoefficients,
@@ -44,7 +44,7 @@ import {
   vipFigure,
   outliersFor,
 } from "@/plot/analysis";
-import { PLOT_CONFIG, axisLayout, baseLayout, readTheme } from "@/plot/theme";
+import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme } from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
@@ -66,15 +66,24 @@ function usePlot(
   deps: unknown[],
 ) {
   const host = useRef<HTMLDivElement>(null);
+  const themeName = useContext(ThemeName);
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const theme = readTheme(element);
     const { data, layout } = build(theme);
     void Plotly.react(element, data, { ...baseLayout(theme), ...layout }, PLOT_CONFIG);
-    return () => Plotly.purge(element);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, themeName]);
+  // #428: purged on unmount only. Purging on every change made each redraw a
+  // new WebGL context, and past the browser's limit (about 16) it dropped the
+  // oldest live one - the panels at the top of the tab went blank.
+  useEffect(() => {
+    const element = host.current;
+    return () => {
+      if (element) Plotly.purge(element);
+    };
+  }, []);
   return host;
 }
 

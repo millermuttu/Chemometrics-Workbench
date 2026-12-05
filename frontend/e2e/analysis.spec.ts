@@ -864,3 +864,139 @@ test("CARS runs seeded on the PLS's folds, is applied, and the pipeline warns of
     ).toBe(200);
   }
 });
+
+/** What a plot has drawn: its traces' point counts and its paper colour. A
+ * plot left blank by a stale render has data but no `_fullData` (#428). */
+async function drawn(page: Page, testId: string) {
+  return page.evaluate((id) => {
+    const plot = document.querySelector(`[data-testid=${id}]`) as HTMLElement & {
+      _fullData?: { x?: ArrayLike<number> }[];
+      _fullLayout?: { paper_bgcolor?: string };
+    };
+    return {
+      points: (plot._fullData ?? []).map((trace) => trace.x?.length ?? 0),
+      paper: plot._fullLayout?.paper_bgcolor ?? "",
+    };
+  }, testId);
+}
+
+const PLOTS = ["scores-plot", "loadings-plot", "vip-plot", "predicted-plot", "rmsecv-plot"];
+
+test("an open tab's plots take a theme change without a remount (#428)", async ({ page }) => {
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  await expect(page.getByTestId("scores-plot")).toBeVisible();
+  const light = await drawn(page, "scores-plot");
+
+  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  const surface = await page.evaluate(() =>
+    getComputedStyle(document.querySelector(".app") as HTMLElement)
+      .getPropertyValue("--surface")
+      .trim(),
+  );
+  for (const id of PLOTS) {
+    await expect.poll(async () => (await drawn(page, id)).paper, { message: id }).not.toBe(light.paper);
+  }
+  // Plotly normalises the colour, so compare through the browser's own parser.
+  const parsed = await page.evaluate((colour) => {
+    const probe = document.createElement("div");
+    probe.style.color = colour;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, surface);
+  const paper = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    const plot = document.querySelector("[data-testid=scores-plot]") as HTMLElement & {
+      _fullLayout?: { paper_bgcolor?: string };
+    };
+    probe.style.color = plot._fullLayout?.paper_bgcolor ?? "";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  expect(paper).toBe(parsed);
+});
+
+/** Each plot's WebGL context, lost or not. A lost one draws nothing: the axes
+ * stay, the traces go - which is what #428 looked like. */
+async function lostContexts(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-testid$=-plot]")].flatMap((plot) => {
+      const canvas = plot.querySelector(".gl-container canvas") as HTMLCanvasElement | null;
+      const gl = canvas?.getContext("webgl") as WebGLRenderingContext | null | undefined;
+      return gl?.isContextLost() ? [plot.getAttribute("data-testid")] : [];
+    }),
+  );
+}
+
+test("an open tab's plots survive repeated Apply and re-run (#428)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  try {
+    await page.goto("/?token=e2e-token");
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    // A second results tab first, as the audit had: its plots count towards
+    // the browser's WebGL limit too.
+    await outline.getByRole("button", { name: /PCA 5 PC/ }).first().dblclick();
+    await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+    await expect(page.getByTestId("scores-plot")).toBeVisible();
+
+    // Mark each plot's WebGL canvas. A redraw that keeps its canvas keeps its
+    // context; one that replaces it spends a new context, and past the
+    // browser's limit an older live plot loses its own. Whether that eviction
+    // lands on a visible plot depends on garbage collection, so the canvas is
+    // what is asserted, and the lost-context check below is the symptom.
+    await expect.poll(() => page.locator("[data-testid$=-plot] .gl-container canvas").count()).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      for (const canvas of document.querySelectorAll<HTMLCanvasElement>("[data-testid$=-plot] .gl-container canvas")) {
+        canvas.dataset.kept = "yes";
+      }
+    });
+
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    for (const count of ["4", "3", "4"]) {
+      await inspector.getByLabel("N Components").fill(count);
+      await inspector.getByRole("button", { name: "Apply and re-run" }).click();
+      await expect(page.getByTestId("analysis-header")).toContainText(`${count} components`, {
+        timeout: 60_000,
+      });
+      // The curve has one point per component, so its length says the tab
+      // has redrawn with this run, not only that the header has.
+      await expect
+        .poll(async () => (await drawn(page, "rmsecv-plot")).points[0], { timeout: 15_000 })
+        .toBe(Number(count));
+    }
+    for (const id of PLOTS) {
+      await expect
+        .poll(async () => (await drawn(page, id)).points.some((points) => points > 0), {
+          message: id,
+          timeout: 15_000,
+        })
+        .toBe(true);
+    }
+    const replaced = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-testid$=-plot]")].flatMap((plot) => {
+        const canvas = plot.querySelector<HTMLCanvasElement>(".gl-container canvas");
+        return canvas && canvas.dataset.kept !== "yes" ? [plot.getAttribute("data-testid")] : [];
+      }),
+    );
+    expect(replaced).toEqual([]);
+    expect(await lostContexts(page)).toEqual([]);
+    expect((await drawn(page, "vip-plot")).points[0]).toBe(100);
+  } finally {
+    expect(
+      (
+        await page.request.put("/api/pipelines/current", {
+          headers: { ...auth, "Content-Type": "application/json" },
+          data: { nodes: original },
+        })
+      ).status(),
+    ).toBe(200);
+  }
+});
