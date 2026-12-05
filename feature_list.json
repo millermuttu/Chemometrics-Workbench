@@ -1,16 +1,16 @@
 {
-  "phase": "Phase 7 - modelling breadth",
-  "exit_criterion": "Demonstrated over HTTP by tests/exit_run_phase7.py and recorded in docs/phase-7/exit-run.md. (1) On Tecator under one seeded 10-fold cross-validation, Ridge, Elastic Net, MLR on a VIP-selected set, SVR and OPLS run beside PLS, each added from the Regression group of the step menu; each one's RMSECV matches its reference (scikit-learn on the served folds; OPLS against PLS with equal total components), and each final model exported as JSON and as the Python snippet reproduces application predictions. (2) On the Quadram meat set under grouped, stratified cross-validation, logistic regression and QDA run beside PLS-DA, and OPLS-DA on two of its classes, each matching its reference and exporting as above. (3) A CSV whose class column is coded as numbers shows its classifiers disabled with the reason; the column is made a class through the role control, a new version is derived, and a classifier runs on it.",
+  "phase": "Phase 8 - UI/UX and usability",
+  "exit_criterion": "Demonstrated by a scripted Playwright walk and recorded in docs/phase-8/exit-run.md. (1) From an empty project, a new project is created in a chosen folder through the dropdown, an example dataset is opened, a PLS pipeline is built and run, and the model is exported, using only visible controls and keyboard shortcuts, with no API calls and no dead ends. (2) The layout and theme are changed, the page is reloaded, and they are as left. (3) A run and a model are deleted through the confirmation, and a dataset version in use is refused, naming what uses it. (4) Every friction point from the usability audit is closed or deferred with a reason. Timing the walk is optional.",
   "decisions": [
-    "2026-10-30. Phase 7 is modelling breadth. Seven models already ship (PLS, PCR, PLS-DA, LDA, kNN, SVM, SIMCA), but one flat step menu hides them and they vanish without a target or class column; the menu is grouped by type and unavailable models are shown disabled with the reason.",
-    "2026-10-30. New models: Ridge, Elastic Net/Lasso, MLR, epsilon-SVR, OPLS and two-class OPLS-DA, multinomial logistic regression, QDA. Each hand-written, with a spec, a parity claim and an export path.",
-    "2026-10-30. Deferred: locally weighted PLS (no open reference), Gaussian process regression, random forest and boosting (heavy to hand-write, hard to export, weak at small n), naive Bayes, DD-SIMCA, multi-class OPLS-DA. Genetic-algorithm selection, the plugin API and self-hosted mode stay post-1.0.",
-    "2026-10-30. A column's role can be changed after import; the change derives a new dataset version, as sample exclusion does. Included so the disabled-model hint points at a control that exists.",
-    "2026-10-30. The tuning curve generalises to any complexity parameter before the penalised models land; PLS and PCR numbers must not move.",
-    "2026-10-30. Signed packages (#339) carry over from Phase 6, blocked on certificates, and are not in the exit criterion.",
-    "2026-10-30. Unchanged: scikit-learn and chemotools stay development dependencies; SciPy is already a runtime one. One release, v1.3.0, at the end of the phase. Read each feature's issue, not only this list, before calling it done.",
-    "2026-10-30. The e2e CI jobs run only on the dev-into-main pull request and on pushes to main (#392, maintainer); feature and fix pull requests into dev skip them. The full Playwright suite is the gate before a release.",
-    "2026-10-30. Arrays are stored as float64 (#402, decision 0007), the maintainer's choice after the exit run (#383) found ill-conditioned exports outside tolerance under the float32 store. Section 13's 20,000 x 4,000 envelope is kept at about 640 MB."
+    "2026-11-02. Phase 8 is UI/UX and usability, towards v1.4.0; one release at the end of the phase. Planned in issues #410 to #424; the list was written on 2026-12-05.",
+    "2026-11-02. Projects are switched in place, without a restart; New and Open ask for the project folder, through an in-app folder browser or a typed path.",
+    "2026-11-02. Every delete is confirmed inside the app first (not window.confirm). There is no trash and no undo.",
+    "2026-11-02. No undo/redo anywhere in the application.",
+    "2026-11-02. A usability audit (#411) walks the worked examples as a new user before the rest of the phase; each friction point in scope becomes its own issue and entry.",
+    "2026-11-02. The sidebar gap (#410) is fixed inside the phase, first, not as a pre-phase fix.",
+    "2026-11-02. Timing the exit run is optional.",
+    "2026-11-02. Signed packages (#339) carry over, blocked on certificates, and are not in the exit criterion.",
+    "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done."
   ],
   "status_values": [
     "not_started",
@@ -20,369 +20,308 @@
   ],
   "features": [
     {
-      "id": "grouped-palette",
+      "id": "panel-resize-gap",
       "priority": 1,
       "area": "frontend",
-      "issue": 370,
-      "title": "Group the step menu by type",
+      "issue": 410,
+      "title": "Widening the sidebar or inspector leaves no gap",
       "depends_on": [],
-      "user_visible_behavior": "The Step list and the drop menu show steps under Preprocess, Derivative and smoothing, Scaling, Explore, Regression, Classification and Validation.",
+      "user_visible_behavior": "Dragging the sidebar or inspector handle wider or narrower, the panel fills its wrapper; no grey band appears.",
       "verification": [
-        "catalogue.test.ts pins every entry's group",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test finds a model under its heading in both menus"
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test drags each handle wider and narrower and asserts the panel's box equals the wrapper's at both widths; it fails with the change stashed"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/370_grouped-palette. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 172 passed (19 files) - catalogue.test.tsx 'puts every step under a heading, the models under Regression and Classification (#370)' and 'draws the Step list's options under one optgroup per heading (#370)' both FAIL with src/canvas stashed (TypeError: grouped is not a function; GROUPS is not iterable); pnpm build built; pnpm exec playwright test 101 passed (4.2m), including pipeline.spec.ts 'both menus show the models under Regression and Classification'. uv run mkdocs build --strict built.",
-      "notes": "Normalise moved beside SNV and MSC so the menu is already in heading order. The PR's macOS jobs were red at uv sync, not in the tests: #386."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "column-roles",
+      "id": "usability-audit",
       "priority": 2,
-      "area": "backend",
-      "issue": 371,
-      "title": "Reassign a column's role after import",
-      "depends_on": [],
-      "user_visible_behavior": "Dataset view gives each column a role (target, class, group, ignore); a change derives a new version recorded in provenance, and the step menu follows it.",
-      "verification": [
-        "uv run pytest - a numeric-coded class column made a class and a classifier run on it; a text column refused as a target naming the row; the parent version unchanged",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test changes a role and sees the new version and menu"
+      "area": "docs",
+      "issue": 411,
+      "title": "Usability audit: walk the worked examples as a new user",
+      "depends_on": [
+        "panel-resize-gap"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/371_column-roles. tests/test_api.py: 'a number-coded class is made a class and a classifier runs on it' (variety 1/2 read as a target, made a class: a v2 with the parent's array and hash, role_changes recorded, parent unchanged, pipeline moved, an LDA on it runs and reports classes ['1','2']); 'a class is made a target and an identifier ignored'; three refusals by name (text as a target names sample 'S0', an unknown column, no change) and a one-valued class - all 6 FAIL with src/chemometrics_workbench stashed. uv run pytest 993 passed; ruff check, ruff format --check clean; mypy no issues in 88 files. In frontend/: pnpm typecheck, lint clean; pnpm test 174 passed, the two classColumns.test.ts role tests FAIL with shell/classColumns.ts stashed (roleOf is not a function; a group still offered as a class); pnpm build; pnpm exec playwright test 102 passed (4.1m), including walkthrough.spec.ts 'a column's role is changed in the dataset view, and the step menu follows' (target to class: PLS-DA under Classification, no Regression group; back to target: PLS). uv run mkdocs build --strict built.",
-      "notes": "An ignored column is left out of the new version; it comes back by pointing the pipeline at the parent. A column made a group is not offered as a class in the menus or the inspector, but the server still accepts it as class_column if named. The model artifact's dataset block gains role_changes (docs/model-artifact.md)."
+      "user_visible_behavior": "None directly; every friction point found becomes its own issue and entry in this list.",
+      "verification": [
+        "docs/phase-8/usability-audit.md committed: each friction point with screen, expected, observed, screenshot, severity and its issue, walked in the built application at 1440 x 900 in both themes",
+        "each in-scope point has an open issue and a feature_list.json entry; out-of-scope points listed with the reason"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "disabled-models",
+      "id": "theme-icon",
       "priority": 3,
       "area": "frontend",
-      "issue": 372,
-      "title": "Show unavailable models disabled, with the reason",
+      "issue": 412,
+      "title": "Theme toggle as a sun/moon icon",
       "depends_on": [
-        "grouped-palette",
-        "column-roles"
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "user_visible_behavior": "Without a target or class column, models stay in their group, disabled, with the reason and a link to the role control.",
+      "user_visible_behavior": "The header shows a moon in the light theme and a sun in the dark theme, named 'Switch to dark theme' / 'Switch to light theme'.",
       "verification": [
-        "catalogue.test.ts pins the reasons and that a disabled entry cannot be added",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test opens a spectra-only dataset, sees models disabled, marks a column and sees them enabled"
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test finds the button by its accessible name, toggles it and asserts t-dark / t-light on .app; specs that clicked 'Dark' updated"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/372_disabled-models. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 176 passed (19 files) - catalogue.test.tsx 'disables every model the dataset has no column for, naming the column it needs (#372)', 'draws a disabled model as a disabled option, and its reason under the list (#372)', 'is disabled, with the reason, when the dataset has nothing to model (#372)' and the updated #370 heading test FAIL with src/canvas stashed (4 failed); pnpm build; pnpm exec playwright test 102 passed (4.1m), including walkthrough.spec.ts 'a column's role is changed in the dataset view, and the step menu follows': moisture made a group, PLS and PLS-DA options disabled and both reasons shown; 'Open Dataset view' opens the source version; made a class, PLS-DA enabled and PLS disabled; made a target, PLS enabled and no reason shown.",
-      "notes": "A disabled entry's payload names '—' as its column; it cannot be added from either menu. The drop menu's disabled items are not walked in e2e (the seeded dataset has both a target and a class); the Step list's are, and both draw from the same stepMenu."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "tuning-curve",
+      "id": "remember-layout",
       "priority": 4,
-      "area": "kernels",
-      "issue": 373,
-      "title": "Tuning curve over any complexity parameter",
-      "depends_on": [],
-      "user_visible_behavior": "The cross-validation curve is drawn against the model's own complexity parameter (components, penalty, C), log axis where the grid is, chosen value marked.",
-      "verification": [
-        "metrics-and-validation.md gives the grids and the choice rule",
-        "uv run pytest - PLS and PCR parity claims and tests/test_examples.py unchanged and green",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green"
+      "area": "frontend",
+      "issue": 413,
+      "title": "Remember the layout and theme across reloads",
+      "depends_on": [
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/373_tuning-curve. regression.tuning_curve added; tests/test_regression.py 'the tuning curve over components is the rmsecv curve' (rtol 1e-10) and 'pools residuals at every value' (uneven folds, worked by hand, differs from the fold mean) - ImportError with src stashed. tests/test_examples.py PLS example asserts the payload's tuning_curve {parameter components, metric rmsecv, values 1..A, scores = rmsecv_curve, log false, chosen = n_components} - KeyError with api.py stashed; every quoted number unchanged. uv run pytest 995 passed (parity claims unchanged; parity_report regenerated, 192 claims, one new not-compared Coverage row); ruff check, ruff format --check, mypy clean. In frontend/: typecheck, lint clean; pnpm test 177 passed, analysis.test.ts 'plots a curve against its own parameter and marks the value fitted (#373)' FAILS with src/plot stashed; pnpm build; pnpm exec playwright test 102 passed (4.3m), analysis.spec.ts asserts the RMSECV panel reads 'fitted at A = n · lowest at A = m'. metrics-and-validation.md section 15 written; uv run mkdocs build --strict built.",
-      "notes": "PLS and PCR keep rmsecv_curve (nested, one fit per fold); tuning_curve is the general form the penalised models (#374, #375, #377) will call with their grids. The payload's 'scores' field is metric-neutral so a classifier error-rate curve fits it; none is computed yet (PLS-DA's curve stays dummy RMSECV), as section 15 says."
+      "user_visible_behavior": "Theme, sidebar and inspector widths, their collapsed state and the open tabs survive a reload, per project.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test sets each of the five, reloads and finds them as left; a stored tab for a deleted node does not reopen"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "ridge",
+      "id": "delete-items",
       "priority": 5,
-      "area": "kernels",
-      "issue": 374,
-      "title": "Ridge regression",
+      "area": "fullstack",
+      "issue": 414,
+      "title": "Delete experiments, models and dataset versions; rename experiments",
       "depends_on": [
-        "tuning-curve"
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "user_visible_behavior": "Ridge is a regression model in the Regression group, tuned over its penalty.",
+      "user_visible_behavior": "Runs, saved models and dataset versions can be deleted after an in-app confirmation; a version in use is refused naming what uses it; runs can be renamed in the sidebar.",
       "verification": [
-        "docs/algorithms/penalised-regression.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn Ridge on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+        "uv run pytest - API tests cover each delete, the refusal, the file cleanup and the rename",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test deletes a run and a model through the confirmation and renames a run"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/374_ridge. docs/algorithms/penalised-regression.md written, in the mkdocs nav; uv run mkdocs build --strict built. Parity: tests/test_parity.py test_ridge_matches_the_reference on corn, gasoline, tecator - 6 claims (ridge.coefficients, ridge.predictions vs sklearn 1.9 Ridge alpha=1, solver svd) passed, IDENTICAL tier; fixture regenerated, diff only the 6 entries and generated_at; parity report 198/198. tests/test_executor.py: RMSECV, 5 curve points and the final model's predictions equal sklearn Ridge on the run's own folds to rtol 1e-9. tests/test_export.py: JSON model behind SNV, snippet reproduces predictions. tests/test_api.py: payload (method ridge, no scores, tuning_curve over 25 log alphas, chosen 0.1), folded coefficients, export.json/.py, report.html, save 201; outliers and bootstrap refused 422. All new tests fail at import with src stashed. uv run pytest 999 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 178 passed; pnpm build; pnpm exec playwright test 103 passed (4.4m, clean run on the committed code) incl. walkthrough 'a ridge runs below a split, draws its curve over alpha and no X model'.",
-      "notes": "No X model: scores/loadings/T2/SPE empty, the screen hides those rows; SEC absent (fractional dof). ponytail note in executor._ridge: one SVD per fold per grid value, reuse per-fold SVDs if large data makes the curve slow. Permutation test not offered for ridge (not in the issue)."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "elastic-net",
+      "id": "project-switcher",
       "priority": 6,
-      "area": "kernels",
-      "issue": 375,
-      "title": "Elastic Net and Lasso regression",
+      "area": "fullstack",
+      "issue": 415,
+      "title": "Workbench dropdown: switch, create and open projects in place",
       "depends_on": [
-        "tuning-curve"
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "user_visible_behavior": "Elastic Net (Lasso at l1_ratio 1) is a regression model; the screen says how many variables it kept.",
+      "user_visible_behavior": "The project name in the header is a dropdown: recent projects, New project... and Open folder..., with an in-app folder browser; the switch happens without a restart.",
       "verification": [
-        "docs/algorithms/penalised-regression.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn ElasticNet and Lasso, the stopping rule a recorded divergence on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+        "uv run pytest - API tests cover create, open, the refusals and switching during a job",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test creates a second project, imports into it, switches back and finds the first project's datasets"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/375_elastic-net. penalised-regression.md section 3 (objective, alpha_max, uniqueness, FISTA and the duality-gap stop), 5 (3-decade grid, warm-started path, absent points), 6 (parity); metrics-and-validation.md section 15 updated; mkdocs build --strict built. Parity: tests/test_parity.py, corn/gasoline/tecator x elastic_net (l1 0.5) and lasso, alpha = 0.1 alpha_max, both solvers to gap 1e-12: 12 claims passed in the coefficients/predictions classes; at the default tol 1e-4 the objective is within the gap of the optimum (checked) and 6 stopping-rule divergences recorded; fixture diff only the 12 new entries; parity report 216/216. tests/test_executor.py: both l1_ratios under a 5-fold split, sparse coefficients, 3-decade descending curve, RMSECV equal to the kernel on the run's folds (rtol 1e-9). tests/test_regression.py: non-convergence refused naming alpha; a path ends at its first unconverged alpha with the rest None; a NaN fold row makes that curve point NaN. tests/test_export.py: lasso behind Savitzky-Golay folds and the snippet reproduces predictions. tests/test_api.py: ridge, elastic_net and lasso served, folded, exported, reported, saved; outliers/bootstrap 422. New tests fail at import with src stashed. uv run pytest 1011 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 179 passed; pnpm build; changed specs only (maintainer 2026-10-30): walkthrough.spec.ts 9 passed incl. 'a lasso runs below a split and says how many variables it kept', analysis.spec.ts 23 passed.",
-      "notes": "Solver is FISTA, not the issue's coordinate descent (maintainer's choice, 2026-10-30; pure-Python CD needs up to 1e6 sweeps on corn). The schema default alpha 1 is sklearn's and is above alpha_max on corn and gasoline, where it keeps no variables; the curve shows the useful range. Ridge's grid now runs from its top down as well."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "mlr",
+      "id": "shortcuts",
       "priority": 7,
-      "area": "kernels",
-      "issue": 376,
-      "title": "Multiple linear regression (MLR)",
-      "depends_on": [],
-      "user_visible_behavior": "MLR is a regression model for a selected set of variables; on a rank-deficient fold it refuses, naming the rank and the fix.",
-      "verification": [
-        "docs/algorithms/mlr.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn LinearRegression on a selected subset on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+      "area": "frontend",
+      "issue": 416,
+      "title": "Keyboard shortcuts and a ? overlay",
+      "depends_on": [
+        "panel-resize-gap",
+        "usability-audit",
+        "delete-items"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/376_mlr. docs/algorithms/mlr.md written, in the nav; mkdocs build --strict built. Parity: test_mlr_on_a_selected_subset_matches_least_squares, corn/gasoline/tecator on 10 evenly spaced variables vs sklearn 1.9 LinearRegression - 6 claims passed; fixture diff only those entries; parity report 222/222. tests/test_executor.py: below a 10-variable selection, final model and RMSECV equal LinearRegression on the run's folds (rtol 1e-9), SEC with n-p-1; on the full SNV spectrum refused 'training fold 1 of 5 has rank N and 100 variables ... or use PCR'. tests/test_api.py: served (no tuning curve, SEC present), folded, exported. New tests fail at import with src stashed. uv run pytest 1015 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 180 passed; pnpm build; changed specs: walkthrough.spec.ts + analysis.spec.ts 33 passed, incl. 'an MLR runs below a selection, and on the whole spectrum is refused by name' (refusal: rank 12 and 24 variables).",
-      "notes": "PCA's rank tolerance is now decomposition.numerical_rank, shared by PCA and MLR (PCA's numbers unchanged: its tests green). The RMSECV panel says 'no parameter to tune' for a cross-validated model without a curve."
+      "user_visible_behavior": "Run, cancel, close/next/previous tab, delete node, fit canvas, toggle sidebar and inspector from the keyboard; ? lists them. None fires in a text field.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test drives each shortcut and opens the overlay"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "svr",
+      "id": "run-notices",
       "priority": 8,
-      "area": "kernels",
-      "issue": 377,
-      "title": "Support vector regression (epsilon-SVR)",
+      "area": "frontend",
+      "issue": 417,
+      "title": "A notice when a run finishes or fails",
       "depends_on": [
-        "tuning-curve"
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "user_visible_behavior": "Epsilon-SVR (linear or RBF, on principal component scores) is a regression model, tuned over C.",
+      "user_visible_behavior": "A non-blocking corner notice when a run, permutation test or import ends; clicking opens the run; failures stay until dismissed.",
       "verification": [
-        "docs/algorithms/svr.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn SVR on the same scores, under the float32_kernel tolerance class on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test starts a run, switches tab and sees the notice; a failing run's notice names the node"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/377_svr. docs/algorithms/svr.md written, in the nav; model-export.md and model-artifact.md gain the svr rows; mkdocs build --strict built. Parity: corn/gasoline/tecator x linear/rbf, both solvers to KKT gap 1e-9: predictions pass in the float32_kernel class; at the default 1e-3 within 10 tol x range(y) (checked) and 6 stopping-rule divergences recorded; fixture diff only the 12 svr entries; parity report 234/234, and its tables now render ridge, elastic_net, lasso, mlr and svr (missing since #374). SVM parity unchanged after _smo gained its linear term. tests/test_executor.py: PCA front present, 13-point curve over C from range/1000 to range, final model and RMSECV equal the kernel on the run's folds (rtol 1e-9). tests/test_export.py: linear and rbf snippets reproduce predictions. tests/test_api.py: served with scores, folding refused with the reason, export, report, save. New tests fail at import with src stashed. uv run pytest 1023 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 181 passed; pnpm build; changed specs walkthrough.spec.ts + analysis.spec.ts 34 passed incl. 'an SVR runs below a split with the PCA front and a curve over C'.",
-      "notes": "_smo takes the dual's linear term (default -1 keeps SVM's steps). The doubled kernel is 4n^2 floats (ponytail note). A linear kernel on Tecator takes tens of seconds over the C grid (Python SMO loop); RBF, the default, a few. Permutation test not offered for SVR."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "opls",
+      "id": "example-dataset",
       "priority": 9,
-      "area": "kernels",
-      "issue": 378,
-      "title": "OPLS regression",
-      "depends_on": [],
-      "user_visible_behavior": "OPLS is a regression model; the screen draws predictive against orthogonal scores and the predictive loading.",
-      "verification": [
-        "docs/algorithms/opls.md written and in the mkdocs nav",
-        "uv run pytest - parity against PLS1 with equal total components (prediction identity), unsourced values entered as such on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
-      ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/378_opls. docs/algorithms/opls.md written, in the nav; mkdocs build --strict built. Parity through the PLS1 identity: test_opls_predicts_as_pls1_with_as_many_components, corn/gasoline/tecator at 1+1 and 1+4 vs sklearn PLSRegression - 6 claims passed; tecator.opls.orthogonal_scores.unsourced entered with its reason (no open OPLS installed; Trygg and Wold publish figures); fixture diff only those 7 entries; parity report 240/240 with an OPLS section. tests/test_regression.py: T = XR, scores orthogonal, orthogonal scores uncorrelated with y, predictions equal PLS(1+A) (rtol 1e-9), VIP the predictive one's, for 1+0, 1+1, 1+3. tests/test_executor.py: beside PLS(3) on one split, same predictions, coefficients, RMSECV, Q2 and curve. tests/test_api.py: curve over orthogonal components [0, 1], chosen 1; folded and exported. New tests fail at import with src stashed. uv run pytest 1030 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 182 passed; pnpm build; changed specs walkthrough.spec.ts + analysis.spec.ts 35 passed incl. 'an OPLS draws its predictive score against its orthogonal one'.",
-      "notes": "OPLS subclasses PLS and sets its fitted attributes; _fit_regression runs PLS's nested curve for it (identity). Scores read 't pred', 't orth k' on the screen. No decision record was needed: no dev-only OPLS reference was adopted."
-    },
-    {
-      "id": "opls-da",
-      "priority": 10,
-      "area": "kernels",
-      "issue": 379,
-      "title": "OPLS-DA, two-class",
+      "area": "fullstack",
+      "issue": 418,
+      "title": "Open an example dataset from the empty project",
       "depends_on": [
-        "opls"
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "user_visible_behavior": "OPLS-DA is a two-class classifier with an S-plot; three or more classes are refused, naming PLS-DA.",
+      "user_visible_behavior": "The empty project offers 'Open an example': Tecator or the Quadram meat set, with its licence note, imported as an ordinary dataset.",
       "verification": [
-        "docs/algorithms/opls.md written and in the mkdocs nav",
-        "uv run pytest - parity against two-class PLS-DA with equal total components on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test opens each example from an empty project and finds the dataset in the sidebar",
+        "uv run python -m tests.smoke_package finds both files in the built application"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/379_opls-da. opls.md sections 8 and 9 written; mkdocs build --strict built. Parity through the PLS-DA identity: test_oplsda_predicts_and_assigns_as_plsda_with_as_many_components, corn/gasoline/tecator, OPLS 1+4 on the dummy vs sklearn PLSRegression(5): dummy predictions and confusion, 6 claims passed; fixture diff only those entries; parity report 246/246. tests/test_executor.py: beside PLS-DA(3) on one split, the same dummy predictions, assignments, confusion matrices, accuracy, accuracy_cv and RMSECV; the S-plot's covariance and correlation equal x'j t/(n-1) and corrcoef; three classes refused naming PLS-DA. tests/test_export.py: one folded vector cut at 0.5 reproduces the assignments. New tests fail at import with src stashed. uv run pytest 1034 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 184 passed; pnpm build; changed specs analysis.spec.ts + walkthrough.spec.ts 36 passed incl. 'an OPLS-DA tab reads as PLS-DA's tally with its own scores and an S-plot' (seeded Tecator fat_class).",
-      "notes": "Two-class PLS-DA's classification wrap is now executor._dummy_classifier, shared with OPLS-DA. Multi-class OPLS-DA left for later (opls.md section 8). The permutation test and class-wise outliers are not offered for OPLS-DA (not in the issue)."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "logistic-regression",
+      "id": "parameter-help",
+      "priority": 10,
+      "area": "fullstack",
+      "issue": 419,
+      "title": "One-line help on every inspector parameter",
+      "depends_on": [
+        "panel-resize-gap",
+        "usability-audit"
+      ],
+      "user_visible_behavior": "Each inspector field shows a one-line description and its valid range, from the Pydantic schema.",
+      "verification": [
+        "uv run pytest - a test asserts every field in /schema/steps has a description",
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test reads one description in the inspector"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
+    },
+    {
+      "id": "error-messages",
       "priority": 11,
-      "area": "kernels",
-      "issue": 380,
-      "title": "Logistic regression classifier",
-      "depends_on": [],
-      "user_visible_behavior": "Multinomial logistic regression on principal component scores is a classifier, and shows class probabilities.",
-      "verification": [
-        "docs/algorithms/logistic-regression.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn LogisticRegression(lbfgs) on the same scores on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+      "area": "fullstack",
+      "issue": 420,
+      "title": "Error messages name what failed and what to do",
+      "depends_on": [
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/380_logistic-regression. docs/algorithms/logistic-regression.md written, in the nav; model-export.md and model-artifact.md gain the logistic rows; mkdocs build --strict built. Parity: corn/gasoline/tecator x 2 and 3 classes, both optimisers to gradient 1e-10 - coefficients and probabilities within the new lbfgs class (rtol/atol 1e-5; observed max 3e-6 coef, 3e-7 prob), default-tol assignments identical, default-tol probabilities within 10 tol and 6 divergences recorded; fixture diff only the 24 logistic entries; lbfgs frozen in test_parity_report.py; parity report 270/270. tests/test_executor.py: tercile classes under a stratified 4-fold, PCA front, probabilities sum to 1 and argmax = assignment, accuracy_cv equal to the kernel on the run's folds. tests/test_export.py: 2 and 3 classes, snippet reproduces assignments. tests/test_api.py: probabilities served. New tests fail at import with dev's src. uv run pytest 1042 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 185 passed; pnpm build; changed specs analysis.spec.ts + walkthrough.spec.ts 37 passed incl. 'a logistic regression tab lists each sample's class probabilities' (seeded fat_class).",
-      "notes": "The Class probabilities panel has a row of its own: beside the confusion matrix it squeezed that panel to nothing (the first e2e run caught it). Permutation test and class-wise outliers not offered for logistic (not in the issue)."
+      "user_visible_behavior": "Every user-facing failure names the file, node, column or setting and says what to change.",
+      "verification": [
+        "docs/phase-8/error-messages.md lists each rewritten message, before and after",
+        "uv run pytest - a test raises each rewritten message through its real path and asserts the named thing appears"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "qda",
+      "id": "accessibility",
       "priority": 12,
-      "area": "kernels",
-      "issue": 381,
-      "title": "QDA classifier",
-      "depends_on": [],
-      "user_visible_behavior": "QDA on principal component scores is a classifier; a class too small for its covariance is refused by fold and class.",
-      "verification": [
-        "docs/algorithms/qda.md written and in the mkdocs nav",
-        "uv run pytest - parity against scikit-learn QuadraticDiscriminantAnalysis on the same scores on corn, gasoline and Tecator through parity.check; COVERAGE row added",
-        "uv run pytest - exported as JSON and as the NumPy snippet, reproducing application predictions",
-        "uv run pytest, uv run ruff check, uv run mypy - green, each new test failing on the unfixed code first",
-        "pnpm typecheck && pnpm lint && pnpm test && pnpm build && pnpm exec playwright test - green; an e2e test adds it from its menu group and runs it"
+      "area": "frontend",
+      "issue": 421,
+      "title": "Accessibility pass: focus, labels, contrast",
+      "depends_on": [
+        "panel-resize-gap",
+        "usability-audit"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/381_qda. docs/algorithms/qda.md written, in the nav; model-export.md and model-artifact.md gain qda rows; mkdocs build --strict built. Parity: test_qda_matches_pca_then_quadratic_discriminant_analysis at reg 0 and 0.1 on gasoline and tecator and 0.1 on corn (every case sklearn 1.9 fits): decision values in the predictions class, assignments exact - 10 claims; fixture diff only those; parity report 280/280. tests/test_executor.py: tercile classes under a stratified 4-fold, accuracy_cv equal to the kernel on the run's folds; a 10-sample class on 10 components refused 'training fold 1 of 4, class 'rare' has N training samples ... positive reg_param', and fitted with reg_param 0.2. tests/test_export.py: snippet reproduces the assignments. New tests fail at import with src stashed. uv run pytest 1049 passed; ruff, mypy clean. In frontend/: typecheck, lint clean; pnpm test 186 passed; pnpm build; changed spec analysis.spec.ts 26 passed incl. 'a QDA tab reads as a classification on the PCA front's scores'.",
-      "notes": "Each class's covariance is decomposed whole (A x A), so with reg_param > 0 a class with n_k <= A still fits, where sklearn's SVD solver refuses. Singularity is tested relative to the largest scaling (decision 0004), not sklearn's absolute 1e-4, which refuses corn at reg 0."
+      "user_visible_behavior": "Logical tab order, named icon controls, AA contrast in both themes, a keyboard-usable canvas.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test runs axe on each screen in both themes with no serious or critical violations",
+        "a keyboard-only e2e test adds a step and opens its result"
+      ],
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "docs-phase-7",
+      "id": "design-questions",
       "priority": 13,
       "area": "docs",
-      "issue": 382,
-      "title": "Phase 7 docs: comparing models",
+      "issue": 422,
+      "title": "Settle the design brief's open questions",
       "depends_on": [
-        "ridge",
-        "elastic-net",
-        "mlr",
-        "svr",
-        "opls",
-        "opls-da",
-        "logistic-regression",
-        "qda",
-        "column-roles"
+        "usability-audit"
       ],
-      "user_visible_behavior": "docs/examples/model-comparison.md compares the new models on Tecator and meat; a how-to changes a column's role.",
+      "user_visible_behavior": "None directly; answers that need building become their own entries.",
       "verification": [
-        "uv run pytest tests/test_examples.py - every quoted number recomputed",
-        "pnpm exec playwright test - the example's docs e2e spec walks it and takes its screenshots",
-        "uv run mkdocs build --strict - built"
+        "design/DESIGN_BRIEF.md section 11 has no open question, or each left open has a stated reason",
+        "decisions that constrain code recorded in docs/decisions/"
       ],
-      "status": "passing",
-      "evidence": "2026-10-30, feature/382_docs-phase-7. docs/examples/model-comparison.md (Tecator: PLS, Ridge, Elastic Net, SVR, OPLS, MLR on 22 VIP variables; meat: PLS-DA, logistic, QDA) and docs/how-to/column-roles.md, both in the nav; the new algorithm pages were already in it; adding-a-step.md names the menu group (#370). uv run pytest tests/test_examples.py -k model_comparison: 2 passed - every quoted number recomputed over HTTP (RMSECV/Q2 table, 91 of 100 kept, lowest at C = 57.6, accuracies 1.000/0.967/0.967; OPLS = PLS asserted). pnpm exec playwright test docs-comparison, docs-examples, docs-classification, docs-validation (projects comparison, examples, classification, validation): 4 passed (1.9m) - the new walk on its own 8772 server, the classifiers' step at the end of the classification walk; screenshots ex-compare-pipeline, ex-compare-svr, ex-compare-logistic written. uv run mkdocs build --strict built. uv run pytest 1051 passed; ruff clean.",
-      "notes": "docs-helpers.apply now matches inspector labels exactly ('C' matched two fields). CI's docs job runs the new spec. Seen in the SVR screenshot and left: a tab opened before an Apply keeps its old title ('· moisture'); the outline is right. The SVR folding message now reads 'This model has no coefficient vector'."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "phase-7-exit-run",
+      "id": "docs-phase-8",
       "priority": 14,
-      "area": "process",
-      "issue": 383,
-      "title": "Phase 7 exit run",
+      "area": "docs",
+      "issue": 423,
+      "title": "Phase 8 docs: projects, deleting, shortcuts",
       "depends_on": [
-        "docs-phase-7",
-        "grouped-palette",
-        "disabled-models",
-        "tuning-curve",
-        "full-rank-spe"
+        "delete-items",
+        "project-switcher",
+        "shortcuts",
+        "theme-icon"
       ],
-      "user_visible_behavior": "The exit criterion is demonstrated over HTTP and recorded in docs/phase-7/exit-run.md; version 1.3.0.",
+      "user_visible_behavior": "How-tos for projects and deleting, a shortcuts reference, updated header screenshots.",
       "verification": [
-        "uv run python -m tests.exit_run_phase7 - met, docs/phase-7/exit-run.md written",
-        "issue #383 read against the run before calling it done"
+        "uv run mkdocs build --strict - builds",
+        "uv run pytest tests/test_examples.py and the docs e2e specs pass"
       ],
-      "status": "passing",
-      "evidence": "2026-11-02, feature/383_phase-7-exit-run on dev after #405. uv run python -m tests.exit_run_phase7: 'met: docs/phase-7/exit-run.md', 31 checks pass. Claim 1: PLS, Ridge, OPLS, MLR CV predictions and RMSECV against scikit-learn on the served folds within 6e-11; Elastic Net and SVR RMSECV within the solver-stop rtol 1e-3 (1.6e-4, 4.7e-5); every exported snippet within the parity predictions class, worst 2.9e-11 (MLR). Claim 2: every cross-validated confusion and exported assignment exact (PLS-DA, logistic, QDA; OPLS-DA and PLS-DA with turkey excluded). Claim 3: all six facts hold. Version 1.3.0 in pyproject.toml and uv.lock. Issue #383 read against the run: the two departures (grouped, not grouped and stratified; the step menu's half walked by the e2e specs) are recorded in the record. Released 2026-11-02: #406 merged to dev; #407 merged dev into main after #408's e2e fix (#409) and a rerun past a macOS runner that was never acquired; annotated tag v1.3.0 pushed; the Release workflow (run 41501229040) succeeded and published https://github.com/millermuttu/Chemometrics-Workbench/releases/tag/v1.3.0 with ChemometricsWorkbench-linux-x64.tar.gz (73.7 MB), -macos-arm64.dmg (48.3 MB) and -windows-x64.zip (63.5 MB).",
-      "notes": "2026-10-30's first run was not met: the Ridge, MLR and SVR exports differed by 2.7e-5, 4.3e-3 and 4.2e-6 % fat under the float32 store. Fixed by #402 (float64 store); that exposed #404 (a model keeping every component failed at its SPE limit), fixed in #405. The script now references in float64 and holds exports to the predictions class."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
-      "id": "pin-python",
-      "priority": 16,
-      "area": "ci",
-      "issue": 386,
-      "title": "macOS CI fails at uv sync: no Python pinned",
-      "depends_on": [],
-      "user_visible_behavior": "Every uv command - CI, the package build, ./run.sh - uses Python 3.12 unless --python says otherwise, so the macOS jobs sync again.",
-      "verification": [
-        "PR #387's CI - e2e (macos-latest) and package (macos-latest) past uv sync and green"
-      ],
-      "status": "passing",
-      "evidence": "2026-10-30, fix/386_pin-python, PR #387 (merged). Before: on #384 and #385, e2e (macos-latest) and package (macos-latest) failed at step 'Sync the server's environment' / 'Sync environment' (uv sync --locked), every other check green. After: #387's 11 checks green, e2e (macos-latest) completed success 06:42:01Z and package (macos-latest) 06:35:14Z. Locally uv sync --locked resolved and audited; uv run python -V 3.12.3.",
-      "notes": "Found while opening Phase 7 (#384). The cause was inferred from uv.lock (no macOS arm64 wheel past cp313 for watchdog, past cp314 for pydantic-core and others); the job log needs authentication, so it was confirmed by the fix's own run, not read."
-    },
-    {
-      "id": "e2e-on-main-only",
-      "priority": 17,
-      "area": "ci",
-      "issue": 392,
-      "title": "Run the e2e CI jobs only when dev is merged into main",
-      "depends_on": [],
-      "user_visible_behavior": "Feature and fix pull requests into dev run check, frontend, package and docs; the three e2e jobs run on a pull request into main and a push to main.",
-      "verification": [
-        "This pull request's CI (base dev): the e2e jobs reported as skipped, every other job green"
-      ],
-      "status": "passing",
-      "evidence": "2026-10-30, PR #393 (base dev), head c99eb06: check runs - 'e2e (${{ matrix.os }})' completed skipped (one skipped entry, the matrix not expanded); check (py3.12), check (py3.13), frontend, docs, package ubuntu/macos/windows completed success; pages skipped as before.",
-      "notes": "The skipped job shows under its unexpanded name. On the dev-into-main pull request it expands to the three platforms as before."
-    },
-    {
-      "id": "float64-store",
-      "priority": 18,
-      "area": "backend",
-      "issue": 402,
-      "title": "Store arrays in float64",
-      "depends_on": [],
-      "user_visible_behavior": "Every array a project writes is float64; an exported model reproduces the application's predictions within the parity predictions class.",
-      "verification": [
-        "uv run pytest - green, the export tolerance at rtol 1e-6, atol 1e-9",
-        "the docs walks and the walkthrough pass",
-        "tests/exit_run_phase7.py's exports pass at the stored tolerance (checked on #383's branch after this merges)"
-      ],
-      "status": "passing",
-      "evidence": "2026-10-30, fix/402_float64-store. write_array keeps float64; read_array still widens a float32 array (new test: an array written in float32 before #402 still reads back). tests/test_export.py RTOL/ATOL 1e-4/1e-6 -> 1e-6/1e-9 (the parity predictions class, as model-export.md section 5 said it should): 27 passed. _as_stored is the identity. The number-coded test data had an exactly rank-1 (then rank-2) matrix that float32 noise had hidden; given an irregular term. uv run pytest 1052 passed; ruff, mypy clean; mkdocs build --strict built. pnpm exec playwright test docs-screens, docs-examples, docs-classification, docs-validation, docs-comparison, walkthrough: 20 passed. PROPOSAL.md section 13, model-export.md section 5, model-artifact.md, pca.md and decision 0007 updated.",
-      "notes": "The rank tolerance keeps float32's epsilon as the data's precision (decision 0004), so no rank moved. Earlier phases' exit-run records are left as measured."
-    },
-    {
-      "id": "full-rank-spe",
-      "priority": 19,
-      "area": "backend",
-      "issue": 404,
-      "title": "A model that keeps every component reports zero SPE, not a failed run",
+      "id": "phase-8-exit-run",
+      "priority": 15,
+      "area": "release",
+      "issue": 424,
+      "title": "Phase 8 exit run",
       "depends_on": [
-        "float64-store"
+        "panel-resize-gap",
+        "usability-audit",
+        "theme-icon",
+        "remember-layout",
+        "delete-items",
+        "project-switcher",
+        "shortcuts",
+        "run-notices",
+        "example-dataset",
+        "parameter-help",
+        "error-messages",
+        "accessibility",
+        "design-questions",
+        "docs-phase-8"
       ],
-      "user_visible_behavior": "A PCA, PCR or scores-based estimator whose component count equals the data's rank runs; its SPE is zero, no limit is drawn, and the caveat says why.",
+      "user_visible_behavior": "None directly; the phase's exit criterion is demonstrated and v1.4.0 is released.",
       "verification": [
-        "uv run pytest tests/test_executor.py -k keeping_every_component - passes, and fails with the executor change reverted",
-        "uv run pytest - green",
-        "tests/exit_run_phase7.py's claim 3 runs (checked on #383's branch after this merges)"
+        "the scripted Playwright walk passes and docs/phase-8/exit-run.md records it",
+        "dev merged into main with the full e2e suite green; v1.4.0 tagged and the release published"
       ],
-      "status": "passing",
-      "evidence": "2026-11-02, fix/404_full-rank-spe. executor._spe is the one place the three SPE fields are computed for a PCA (the PCA step, PCR, SVR, the scores classifiers, LDA); when n_components == rank_ it reports zeros, 0.0 and a caveat (pca.md section 8). PCR gains pca_. New test on an exactly rank-2 12 x 6 matrix, parametrised pca/pcr/lda: 3 passed; with src/ stashed: 3 failed. uv run pytest: 1055 passed, exit 0. ruff and mypy (src, tests) clean.",
-      "notes": "Found by #383's claim 3 after #402: float32 rounding had lifted that CSV's rank to 6. #402 met the same thing in test data and gave the data an irregular term. SIMCA's refusal of a full-rank class is kept: its rule needs the Q limit. PLS's chi-squared SPE limit on a zero residual is not covered here."
-    },
-    {
-      "id": "low-drop-menu-test",
-      "priority": 20,
-      "area": "frontend",
-      "issue": 408,
-      "title": "e2e: the low-drop menu test scrolls to its last entry",
-      "depends_on": [],
-      "user_visible_behavior": "None; the add-step menu already scrolled (#258). The test now measures what #258 asks: the last entry can be reached and fits the window.",
-      "verification": [
-        "pnpm exec playwright test e2e/empty.spec.ts after pnpm build - passes, and fails with the change stashed",
-        "the e2e jobs on #407 pass on all three platforms"
-      ],
-      "status": "passing",
-      "evidence": "2026-11-02, fix/408_low-drop-menu-test, merged in #409. empty.spec.ts: 10 passed; with the change stashed, 1 failed with Received 905.5, as #407's first e2e run did on ubuntu, windows and macos. #407's rerun: e2e (ubuntu-latest), (windows-latest), (macos-latest) all success.",
-      "notes": "Found on #407: Phase 7's group headings made the menu taller than the room above a low drop. Phase 7's dev pull requests skip e2e (#392), so nothing caught it before the main merge. #407's first run also timed out once in downloads.spec.ts on macOS only; it passed on the rerun."
+      "status": "not_started",
+      "evidence": "",
+      "notes": ""
     },
     {
       "id": "signed-packages",
-      "priority": 15,
+      "priority": 16,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",
@@ -394,7 +333,7 @@
       ],
       "status": "blocked",
       "evidence": "",
-      "notes": "Blocked on credentials: an Apple Developer ID with notarisation and a Windows code-signing certificate, supplied by the maintainer as repository secrets. Unblocked when both exist."
+      "notes": "Carried over from Phase 7 (and Phase 6), still blocked. Blocked on credentials: an Apple Developer ID with notarisation and a Windows code-signing certificate, supplied by the maintainer as repository secrets. Unblocked when both exist."
     }
   ]
 }
