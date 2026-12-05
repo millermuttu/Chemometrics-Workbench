@@ -73,15 +73,30 @@ function usePlot(
     layout: Record<string, unknown>;
   },
   deps: unknown[],
+  /** Called with the x of a clicked point (#439). Read through a ref, so it
+   * is bound once, when Plotly has made the div an event source. */
+  onClick?: (x: number) => void,
 ) {
   const host = useRef<HTMLDivElement>(null);
   const themeName = useContext(ThemeName);
+  const click = useRef(onClick);
+  click.current = onClick;
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const theme = readTheme(element);
     const { data, layout } = build(theme);
-    void Plotly.react(element, data, { ...baseLayout(theme), ...layout }, PLOT_CONFIG);
+    void Plotly.react(element, data, { ...baseLayout(theme), ...layout }, PLOT_CONFIG).then(() => {
+      const node = element as HTMLDivElement & {
+        on?: (event: string, handler: (event: { points: { x?: unknown }[] }) => void) => void;
+      };
+      if (!click.current || node.dataset.clickBound) return;
+      node.dataset.clickBound = "yes";
+      node.on?.("plotly_click", (event) => {
+        const x = event.points[0]?.x;
+        if (typeof x === "number") click.current?.(x);
+      });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, themeName]);
   // #428: purged on unmount only. Purging on every change made each redraw a
@@ -1087,12 +1102,53 @@ function PredictedVsMeasured({ pca }: { pca: PcaPayload }) {
   );
 }
 
-function RmsecvCurve({ pca }: { pca: PcaPayload }) {
+/** The fewest components whose RMSECV is within one standard deviation of
+ * the curve's lowest (#439), the spread being the folds' at that lowest, as
+ * docs/examples/pls.md teaches. Undefined for a curve that is not over
+ * components or a result served before the spread was. */
+export function oneSdChoice(pca: PcaPayload): number | undefined {
+  const curve = pca.tuning_curve;
+  const spread = pca.metrics?.rmsecv_std_at_min;
+  if (!curve || spread === undefined || curve.parameter !== "components") return undefined;
+  const scores = curve.scores.filter((score): score is number => score !== null);
+  if (!scores.length) return undefined;
+  const lowest = Math.min(...scores);
+  const index = curve.scores.findIndex((score) => score !== null && score <= lowest + spread);
+  return index < 0 ? undefined : curve.values[index];
+}
+
+function RmsecvCurve({
+  pca,
+  onPick,
+}: {
+  pca: PcaPayload;
+  /** #439: a point on a components curve sets the node to it and reruns. */
+  onPick?: (components: number) => void;
+}) {
   const curve = pca.tuning_curve;
   const metric = (curve?.metric ?? "rmsecv").toUpperCase();
+  const pickable = Boolean(
+    onPick && curve && (curve.parameter === "components" || curve.parameter === "orthogonal components"),
+  );
+  const rule = oneSdChoice(pca);
   const host = usePlot(
     (theme) => ({
-      data: [rmsecvTrace(pca, theme)],
+      data: [
+        rmsecvTrace(pca, theme),
+        ...(rule !== undefined && curve
+          ? [
+              {
+                type: "scattergl",
+                mode: "markers",
+                name: "one SD",
+                x: [rule],
+                y: [curve.scores[curve.values.indexOf(rule)]],
+                marker: { size: 13, color: "rgba(0,0,0,0)", line: { width: 2, color: theme.ink } },
+                hovertemplate: `fewest within one SD of the lowest: ${rule}<extra></extra>`,
+              },
+            ]
+          : []),
+      ],
       layout: {
         // #373: against the model's own parameter, on a log axis when its
         // grid is log-spaced, with the value fitted marked.
@@ -1105,7 +1161,13 @@ function RmsecvCurve({ pca }: { pca: PcaPayload }) {
         margin: { l: 48, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, rule],
+    pickable
+      ? (x) => {
+          const components = curve!.parameter === "orthogonal components" ? x + 1 : x;
+          if (x !== curve!.chosen) onPick!(components);
+        }
+      : undefined,
   );
   // The minimum is reported, never chosen: §9 and §15 say picking the value
   // there and then quoting that minimum as the model's expected error is
@@ -1117,14 +1179,20 @@ function RmsecvCurve({ pca }: { pca: PcaPayload }) {
     : undefined;
   const note =
     curve && best !== undefined
-      ? `fitted at ${symbol} = ${curve.chosen} · lowest at ${symbol} = ${best}`
+      ? `fitted at ${symbol} = ${curve.chosen} · lowest at ${symbol} = ${best}${
+          rule !== undefined ? ` · one SD at ${symbol} = ${rule}` : ""
+        }${pickable ? " · click a point to fit it" : ""}`
       : // #376: cross-validated, but with nothing to tune - an MLR.
         pca.metrics?.rmsecv !== undefined
         ? "no parameter to tune"
         : "needs a split";
   return (
     <Panel title={metric} note={note} width={340}>
-      <div ref={host} data-testid="rmsecv-plot" style={{ flex: 1, minHeight: 0 }} />
+      <div
+        ref={host}
+        data-testid="rmsecv-plot"
+        style={{ flex: 1, minHeight: 0, cursor: pickable ? "pointer" : undefined }}
+      />
     </Panel>
   );
 }
@@ -1647,13 +1715,22 @@ export function AnalysisResults({
   nodeId,
   title,
   onRun,
+  onApplySpec,
 }: {
   nodeId: string;
   title: string;
   /** Starts a run the shell tracks, after an exclusion from the flags table. */
   onRun?: () => void;
+  /** Writes this node's spec and runs it (#439). */
+  onApplySpec?: (spec: Record<string, unknown>) => void;
 }) {
   const results = useResults(nodeId);
+  const pipeline = usePipeline();
+  const spec = pipeline.data?.nodes.find((node) => node.id === nodeId)?.spec;
+  const pick =
+    onApplySpec && spec
+      ? (components: number) => onApplySpec({ ...spec, n_components: components })
+      : undefined;
   const [picked, setPicked] = useState<number | null>(null);
 
   // A node with no result answers 404, and this used to render as a loading
@@ -1816,7 +1893,7 @@ export function AnalysisResults({
         {regression && (
           <div style={ROW}>
             {classification ? <ConfusionMatrix pca={pca} /> : <PredictedVsMeasured pca={pca} />}
-            <RmsecvCurve pca={pca} />
+            <RmsecvCurve pca={pca} onPick={pick} />
             <RegressionMetrics pca={pca} />
           </div>
         )}

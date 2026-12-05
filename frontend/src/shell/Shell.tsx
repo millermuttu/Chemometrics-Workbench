@@ -143,6 +143,7 @@ function Pane({
   onCompare,
   onCompareRuns,
   onRun,
+  onApplySpec,
 }: {
   tab: Tab | undefined;
   datasets: DatasetEntry[] | undefined;
@@ -153,6 +154,8 @@ function Pane({
   onCompare: (left: string, right: string) => void;
   onCompareRuns: (left: string, right: string) => void;
   onRun: () => void;
+  /** Writes a node's spec and runs it (#439: a point picked on its curve). */
+  onApplySpec?: (nodeId: string, spec: Record<string, unknown>) => void;
   onImported: (versionId: string, name: string) => void;
   onCloseImport: () => void;
 }) {
@@ -182,7 +185,15 @@ function Pane({
       />
     );
   }
-  if (tab?.kind === "results") return <AnalysisResults nodeId={tab.id} title={tab.title} onRun={onRun} />;
+  if (tab?.kind === "results")
+    return (
+      <AnalysisResults
+        nodeId={tab.id}
+        title={tab.title}
+        onRun={onRun}
+        onApplySpec={onApplySpec && ((spec) => onApplySpec(tab.id, spec))}
+      />
+    );
   if (tab?.kind === "model") return <ModelView modelId={tab.id} title={tab.title} />;
   if (tab?.kind === "experiment")
     return (
@@ -659,11 +670,11 @@ export function Shell() {
             <EmptyProject onImport={openImport} />
           ) : state.splitId ? (
             <div className="split">
-              <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
-              <Pane tab={splitTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
+              <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
+              <Pane tab={splitTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
             </div>
           ) : (
-            <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
+            <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
           )}
         </main>
 
