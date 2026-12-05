@@ -27,7 +27,7 @@ import { roleOf } from "@/shell/classColumns";
  * same way, so a class coded as numbers or an identifier read as a class is
  * put right without editing the file. */
 
-const ROLES: ColumnRole[] = ["target", "class", "group", "ignore"];
+export const ROLES: ColumnRole[] = ["target", "class", "group", "ignore"];
 
 const ROWS = 60;
 

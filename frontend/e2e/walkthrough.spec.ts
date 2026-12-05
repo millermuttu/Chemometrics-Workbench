@@ -659,6 +659,34 @@ test("the source is pointed at a second dataset, and the run reads it", async ({
   }
 });
 
+test("the preview names each column's role, and one changed there is v1's (#433)", async ({
+  page,
+}) => {
+  await page.goto("/?token=e2e-token");
+  await page.getByRole("button", { name: "Import…" }).click();
+  await page.getByLabel("Choose file").setInputFiles(
+    path.join(import.meta.dirname, "..", "..", "docs", "examples", "meat.csv"),
+  );
+
+  // Labels are classes, not targets; the headers are the axis, rounded.
+  await expect(page.getByLabel("Role of meat")).toHaveValue("class");
+  await expect(page.getByLabel("Role of supplier")).toHaveValue("class");
+  await expect(page.getByText("Targets")).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "1868" })).toBeVisible();
+  await expect(page.getByText("1868–1005 cm-1")).toBeVisible();
+
+  await page.getByLabel("Role of supplier").selectOption("group");
+  await page.getByRole("button", { name: "Import 60 × 448" }).click();
+
+  // The dataset view of v1, not a v2 derived after the import.
+  await expect(page.getByRole("tab", { name: /meat/ })).toBeVisible();
+  await expect(page.getByLabel("Role of supplier")).toHaveValue("group");
+  await expect(page.getByLabel("Role of meat")).toHaveValue("class");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await expect(outline.getByRole("button", { name: /v1 · 60×448/ })).toBeVisible();
+  await expect(outline.getByRole("button", { name: /v2 · 60×448/ })).toHaveCount(0);
+});
+
 test("a run is renamed, and a run and a model are deleted through the confirmation", async ({
   page,
 }) => {

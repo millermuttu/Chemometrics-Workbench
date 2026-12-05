@@ -57,7 +57,7 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
@@ -112,6 +112,7 @@ from chemometrics_workbench.project import (
     DatasetEntry,
     ProjectError,
     add_dataset,
+    apply_roles,
     config_dir,
     create_project,
     delete_experiment,
@@ -130,6 +131,7 @@ from chemometrics_workbench.project import (
     read_model,
     read_models,
     read_pipeline,
+    read_role,
     resolve_inside,
     write_array,
     write_experiment,
@@ -431,9 +433,22 @@ def import_preview(
     corrected = _corrections(corrections)
     with _uploaded(file) as path:
         try:
-            return readers.preview(path, corrected)
+            payload = readers.preview(path, corrected)
+            # #433: the roles the import will give each column, and the axis
+            # values the first columns stand for, come from reading the file
+            # as the import will.
+            # ponytail: reads the whole file per preview; cache by file hash
+            # if a large file makes corrections slow.
+            imported = readers.read(path, corrected)
         except readers.ReaderError as error:
             raise _reader_failed(file, error) from error
+    columns = [*imported.targets, *imported.metadata_columns]
+    payload["roles"] = {
+        column: read_role(column, imported.targets, imported.metadata_columns) for column in columns
+    }
+    shown = len(payload["head"]["rows"][0]) if payload["head"]["rows"] else 0
+    payload["head"]["axis"] = [float(value) for value in imported.axis.values[:shown]]
+    return payload
 
 
 @router.post("/import")
@@ -441,6 +456,7 @@ def import_dataset(
     file: Annotated[UploadFile, File()],
     corrections: Annotated[str, Form()] = "{}",
     name: Annotated[str | None, Form()] = None,
+    roles: Annotated[str, Form()] = "{}",
 ) -> Any:
     """Read the file with the user's corrections applied and record what it became.
 
@@ -456,6 +472,12 @@ def import_dataset(
             imported = readers.read(path, corrected)
         except readers.ReaderError as error:
             raise _reader_failed(file, error) from error
+
+        chosen = _roles(roles)
+        try:
+            targets, metadata, column_roles = _imported_roles(imported, chosen)
+        except ProjectError as error:
+            raise _fail(422, "bad_request", str(error)) from error
 
         try:
             array_path, content_hash = write_array(directory, imported.values)
@@ -475,8 +497,9 @@ def import_dataset(
         n_variables=int(imported.values.shape[1]),
         axis=imported.axis,
         sample_ids=list(imported.sample_ids),
-        targets={key: list(values) for key, values in imported.targets.items()},
-        metadata_columns={key: list(values) for key, values in imported.metadata_columns.items()},
+        targets=targets,
+        metadata_columns=metadata,
+        column_roles=column_roles,
         source=imported.source,
         array_path=array_path,
     )
@@ -570,6 +593,38 @@ def change_roles(dataset_id: str, body: Roles) -> Any:
     except ProjectError as error:
         raise _fail(422, "invalid_roles", str(error)) from error
     return _follow(directory, parent, version)
+
+
+def _roles(raw: str) -> dict[str, ColumnRole]:
+    """The roles field of an import (#433): column to role, as JSON."""
+    try:
+        roles = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise _fail(422, "bad_request", f"roles is not JSON: {error}") from error
+    allowed = get_args(ColumnRole)
+    if not isinstance(roles, dict) or any(role not in allowed for role in roles.values()):
+        raise _fail(422, "bad_request", f"roles must map columns to one of {', '.join(allowed)}.")
+    return roles
+
+
+def _imported_roles(
+    imported: readers.Imported, chosen: dict[str, ColumnRole]
+) -> tuple[dict[str, list[float]], dict[str, list[str]], dict[str, Literal["class", "group"]]]:
+    """An import's targets, metadata and chosen roles, with the roles picked
+    in the preview applied the way a derived version applies them (#433)."""
+    targets = {key: list(values) for key, values in imported.targets.items()}
+    metadata = {key: list(values) for key, values in imported.metadata_columns.items()}
+    unknown = sorted(set(chosen) - set(targets) - set(metadata))
+    if unknown:
+        raise ProjectError(
+            f"the file has no column {', '.join(map(repr, unknown))}. "
+            f"It has: {', '.join(sorted([*targets, *metadata])) or 'none'}."
+        )
+    changes = {
+        name: role for name, role in chosen.items() if read_role(name, targets, metadata) != role
+    }
+    ids = list(imported.sample_ids) or [f"row {row + 1}" for row in range(imported.values.shape[0])]
+    return apply_roles(targets, metadata, {}, ids, changes)
 
 
 def _corrections(raw: str) -> dict[str, str]:
