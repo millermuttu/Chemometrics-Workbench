@@ -177,6 +177,7 @@ function Pane({
         nodeId={tab.id}
         title={tab.title}
         samples={shape?.n_samples}
+        onRun={onRun}
         variables={shape?.n_variables}
       />
     );

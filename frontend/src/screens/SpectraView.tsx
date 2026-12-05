@@ -5,6 +5,7 @@ import { useSpectra, type SpectraPayload } from "@/api/queries";
 import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme } from "@/plot/theme";
 import { bandTraces, spectraTraces } from "@/plot/traces";
 import { CannotLoad } from "@/states/CannotLoad";
+import { NotRun, notRun } from "@/states/NotRun";
 import { Overloaded } from "@/states/Overloaded";
 import { checkEnvelope } from "@/states/envelope";
 
@@ -141,11 +142,13 @@ export function SpectraView({
   title,
   samples,
   variables,
+  onRun,
 }: {
   nodeId: string;
   title: string;
   samples?: number;
   variables?: number;
+  onRun?: () => void;
 }) {
   if (samples && variables && !checkEnvelope(samples, variables).within) {
     return (
@@ -154,10 +157,18 @@ export function SpectraView({
       </div>
     );
   }
-  return <SpectraPlotView nodeId={nodeId} title={title} />;
+  return <SpectraPlotView nodeId={nodeId} title={title} onRun={onRun} />;
 }
 
-function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
+function SpectraPlotView({
+  nodeId,
+  title,
+  onRun,
+}: {
+  nodeId: string;
+  title: string;
+  onRun?: () => void;
+}) {
 
   const [layer, setLayer] = useState<Layer>("both");
   const [selected, setSelected] = useState<number[]>([]);
@@ -176,6 +187,7 @@ function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
   // not been read either, and then the sentence is the same.
   const refused = processed.error ?? raw.error;
   if (refused) {
+    if (notRun(refused)) return <NotRun title={title} onRun={onRun} />;
     return <CannotLoad error={refused} />;
   }
   if (!processed.data || !raw.data) {
