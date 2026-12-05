@@ -345,9 +345,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test adds a node by port, finds the unsaved marker, discards, and finds the canvas as saved; removing a node asks first and cancelling keeps it"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/438_canvas-unsaved. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 191 passed; pnpm build built; pipeline.spec.ts 17 passed. 'removing a node asks first, and cancelling keeps it (#438)' finds an alertdialog 'Remove SNV?', Cancel keeps the node and shows no unsaved marker, Remove takes it and shows 'Unsaved changes' with '− SNV', Discard brings it back. 'a step added by port is marked unsaved, and Discard puts the canvas back (#438)' finds the port's hint title, the menu reading 'Add after SNV', the marker with '+ Autoscale' and no 'No steps yet', and after Discard the node count as saved and Save disabled. Both fail with frontend/src stashed (no dialog; no port hint). Full playwright suite 127 passed, 2 failed (docs-screens 'the pipeline canvas', shell 'the outline previews…'), both passed on --last-failed: #451.",
+      "notes": "ConfirmDialog is extracted from ConfirmDelete and used by the canvas for a node's ×; the removal stays local until Save. The step list shows an 'Unsaved changes' status with Discard and the nodes added and removed by label whenever drafts or canvas edits exist, and 'No steps yet' only when nothing is pending. The port menu names its node by label and opens offset from the drop point. The output port carries a hover hint and a stronger border; React Flow's zoom controls are themed from the tokens (.flow-controls in shell.css)."
     },
     {
       "id": "tuning-curve-pick",
