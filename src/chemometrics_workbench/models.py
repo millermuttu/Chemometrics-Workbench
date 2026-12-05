@@ -784,6 +784,11 @@ class Experiment(Base):
     started_at: datetime | None = None
     finished_at: datetime | None = None
     error: str | None = Field(default=None, description="A failed experiment is a result. Keep it.")
+    name: str | None = Field(
+        default=None,
+        exclude_if=_unset,
+        description="What the user called this run (#414). Absent, the outline numbers it.",
+    )
 
     @model_validator(mode="after")
     def _status_consistent(self) -> Self:

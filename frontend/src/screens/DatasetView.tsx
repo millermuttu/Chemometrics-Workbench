@@ -8,7 +8,10 @@ import {
   useExcludeSamples,
   usePipeline,
   useSavePipeline,
+  useDeleteVersion,
 } from "@/api/queries";
+import { ConfirmDelete } from "@/shell/ConfirmDelete";
+import { versionConsequence } from "@/shell/Sidebar";
 import { roleOf } from "@/shell/classColumns";
 
 /** The dataset a user has just imported: what came in, what is excluded, and
@@ -81,6 +84,7 @@ export function DatasetView({ entry, version }: { entry: DatasetEntry; version: 
   );
   const pipeline = usePipeline();
   const save = useSavePipeline();
+  const remove = useDeleteVersion();
   const source = pipeline.data?.nodes.find((node) => node.type === "source");
   const inUse = source?.version_id === version.version_id;
   const restore = () => {
@@ -169,6 +173,11 @@ export function DatasetView({ entry, version }: { entry: DatasetEntry; version: 
               Exclude {picked.size} selected
             </button>
           ) : null}
+          <ConfirmDelete
+            what={`${entry.dataset.name} v${version.version}`}
+            consequence={versionConsequence(entry)}
+            onDelete={() => remove.mutateAsync(`${entry.dataset.dataset_id}/${version.version_id}`)}
+          />
         </div>
       </div>
 

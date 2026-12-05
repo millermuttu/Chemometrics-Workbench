@@ -1109,6 +1109,7 @@ def test_the_history_lists_every_run_newest_first_and_each_one_opens(
     # A row is a summary, not the record: no snapshot, no splits, no environment.
     assert set(history[0]) == {
         "experiment_id",
+        "name",
         "status",
         "started_at",
         "finished_at",

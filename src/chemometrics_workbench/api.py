@@ -16,6 +16,8 @@ contract the frontend was built against is kept in `tests/fixtures/contract/`.
 - `GET  /api/results/{node_id}/export.json` and `/export.py` — the portable model
 - `POST /api/results/{node_id}/save` — save the fitted node as a model
 - `GET  /api/models`, `GET /api/models/{model_id}` — what this project holds
+- `PATCH /api/experiments/{id}` (rename), `DELETE /api/experiments/{id}`,
+  `DELETE /api/models/{id}`, `DELETE /api/datasets/{id}/versions/{version_id}` (#414)
 - `GET  /api/schema/steps`, `POST /api/steps/validate`
 
 `current` is a real id: a project holds one pipeline, and the frontend has
@@ -44,6 +46,7 @@ stack trace.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
@@ -74,7 +77,9 @@ from chemometrics_workbench.executor import (
     has_kernel,
     metrics_for,
     node_axis,
+    node_keys,
     permutation_test_for,
+    result_path,
     stored,
 )
 from chemometrics_workbench.executor import stored_display as _stored_display
@@ -87,8 +92,10 @@ from chemometrics_workbench.models import (
     ColumnRole,
     Dataset,
     DatasetVersion,
+    EstimatorNode,
     EstimatorSpec,
     Experiment,
+    ExperimentStatus,
     Model,
     NodeId,
     Pipeline,
@@ -105,6 +112,9 @@ from chemometrics_workbench.project import (
     add_dataset,
     config_dir,
     create_project,
+    delete_experiment,
+    delete_model,
+    delete_version,
     derive_roles,
     derive_version,
     is_project,
@@ -117,7 +127,9 @@ from chemometrics_workbench.project import (
     read_model,
     read_models,
     read_pipeline,
+    resolve_inside,
     write_array,
+    write_experiment,
     write_layout,
     write_model,
     write_pipeline,
@@ -1647,6 +1659,7 @@ def experiment_row(experiment: Experiment) -> dict[str, Any]:
     metrics = experiment.metrics
     return {
         "experiment_id": str(experiment.experiment_id),
+        "name": experiment.name,
         "status": experiment.status.value,
         "started_at": experiment.started_at.isoformat() if experiment.started_at else None,
         "finished_at": experiment.finished_at.isoformat() if experiment.finished_at else None,
@@ -2440,6 +2453,146 @@ def get_model(model_id: str) -> Any:
             404, "not_found", f"this project holds no model {model_id!r}.", model_id=model_id
         )
     return model_row(model)
+
+
+# --- Deleting and renaming (#414) -----------------------------------------
+#
+# Rows first, files after the commit: a file removed before a commit that then
+# failed would leave a row naming nothing, where the other order leaves at
+# worst an orphan file. A file already gone is not an error - it is the state
+# the delete was asking for.
+
+
+def _unlink(directory: Path, relative: str) -> None:
+    with contextlib.suppress(ProjectError, OSError):
+        resolve_inside(directory, relative).unlink(missing_ok=True)
+
+
+def _result_keys(directory: Path, pipeline: Pipeline) -> set[str]:
+    """The result files a pipeline's estimators read: its keys on its own version."""
+    version = _current_version(directory, pipeline)
+    if version is None:
+        return set()
+    keys = node_keys(pipeline, version)
+    return {keys[node.id] for node in pipeline.nodes if isinstance(node, EstimatorNode)}
+
+
+class Rename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+@router.patch("/experiments/{experiment_id}")
+def rename_experiment(experiment_id: str, body: Rename) -> Any:
+    """Give a run a name; the outline shows it in place of "Run N"."""
+    directory, _ = _project()
+    experiment = _recorded(directory, experiment_id)
+    renamed = experiment.model_copy(update={"name": body.name.strip() or None})
+    write_experiment(directory, renamed)
+    return experiment_row(renamed)
+
+
+@router.delete("/experiments/{experiment_id}", status_code=204)
+def remove_experiment(experiment_id: str) -> None:
+    """A run's row, and the result files no other run and not the pipeline still read."""
+    directory, _ = _project()
+    experiment = _recorded(directory, experiment_id)
+    if experiment.status in (ExperimentStatus.PENDING, ExperimentStatus.RUNNING):
+        raise _fail(
+            409,
+            "experiment_running",
+            "this run has not finished. Cancel it, then delete it.",
+            experiment_id=experiment_id,
+        )
+    try:
+        delete_experiment(directory, str(experiment.experiment_id))
+        others = [
+            other
+            for other in read_experiments(directory)
+            if other.experiment_id != experiment.experiment_id
+        ]
+        current = read_pipeline(directory)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    kept: set[str] = set()
+    for pipeline in [
+        *(other.pipeline_snapshot for other in others),
+        *([current] if current else []),
+    ]:
+        kept |= _result_keys(directory, pipeline)
+    for key in _result_keys(directory, experiment.pipeline_snapshot) - kept:
+        result_path(directory, key).unlink(missing_ok=True)
+
+
+@router.delete("/models/{model_id}", status_code=204)
+def remove_model(model_id: str) -> None:
+    """A saved model's registry row and its artifact file."""
+    directory, _ = _project()
+    try:
+        model = delete_model(directory, model_id)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    if model is None:
+        raise _fail(
+            404, "not_found", f"this project holds no model {model_id!r}.", model_id=model_id
+        )
+    _unlink(directory, model.artifact_path)
+
+
+@router.delete("/datasets/{dataset_id}/versions/{version_id}", status_code=204)
+def remove_version(dataset_id: str, version_id: str) -> None:
+    """A dataset version, refused while the pipeline, a model or a derived version uses it."""
+    directory, _ = _project()
+    entries = read_datasets(directory)
+    entry = next((e for e in entries if str(e.dataset.dataset_id) == dataset_id), None)
+    version = next(
+        (v for v in (entry.versions if entry else []) if str(v.version_id) == version_id), None
+    )
+    if entry is None or version is None:
+        raise _fail(
+            404,
+            "not_found",
+            f"no version {version_id} of dataset {dataset_id}.",
+            version_id=version_id,
+        )
+    label = f"{entry.dataset.name} v{version.version}"
+
+    users: list[str] = []
+    pipeline = read_pipeline(directory)
+    if pipeline is not None and any(
+        isinstance(node, SourceNode) and str(node.version_id) == version_id
+        for node in pipeline.nodes
+    ):
+        users.append("the pipeline's Source reads it; point the Source at another version first")
+    runs = {str(run.experiment_id): run for run in read_experiments(directory)}
+    for model in read_models(directory):
+        run = runs.get(str(model.experiment_id))
+        if run is not None and str(run.dataset_version_id) == version_id:
+            users.append(f"model {model.name!r} was fitted on it")
+    users += [
+        f"{entry.dataset.name} v{other.version} is derived from it"
+        for other in entry.versions
+        if str(other.derived_from) == version_id
+    ]
+    if users:
+        raise _fail(
+            409,
+            "version_in_use",
+            f"{label} cannot be deleted: " + "; ".join(users) + ".",
+            version_id=version_id,
+        )
+
+    try:
+        delete_version(directory, version_id)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    shared = any(
+        other.array_path == version.array_path
+        for e in entries
+        for other in e.versions
+        if other.version_id != version.version_id
+    )
+    if not shared:
+        _unlink(directory, version.array_path)
 
 
 def _indices(raw: str | None) -> list[int]:

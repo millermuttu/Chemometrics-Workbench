@@ -79,6 +79,9 @@ __all__ = [
     "add_dataset",
     "config_dir",
     "create_project",
+    "delete_experiment",
+    "delete_model",
+    "delete_version",
     "derive_roles",
     "derive_version",
     "forget_project",
@@ -94,6 +97,7 @@ __all__ = [
     "read_model",
     "read_models",
     "read_pipeline",
+    "resolve_inside",
     "write_array",
     "write_cache_index",
     "write_experiment",
@@ -888,6 +892,21 @@ def write_experiment(directory: str | os.PathLike[str], experiment: Experiment) 
         session.commit()
 
 
+def delete_experiment(directory: str | os.PathLike[str], experiment_id: str) -> bool:
+    """Remove one experiment's row (#414). False if there was none.
+
+    Rows only: the result files are the caller's to remove after this commits,
+    because which of them another run still needs is the executor's question.
+    """
+    with _session(Path(directory)) as session:
+        row = session.get(db.ExperimentRow, experiment_id)
+        if row is None:
+            return False
+        session.delete(row)
+        session.commit()
+    return True
+
+
 # --- The model registry ---------------------------------------------------
 
 
@@ -942,12 +961,54 @@ def write_model(directory: str | os.PathLike[str], model: Model) -> None:
     and returned its hash, and what lands here is the reference to it. A
     `Model` whose `artifact_path` pointed outside the project directory would
     break the promise that a project directory is self-contained, so the
-    caller resolves it inside — `api.py` does, through `_resolve_inside`.
+    caller resolves it inside — `api.py` does, through `resolve_inside`.
     """
     path = Path(directory)
     with _session(path) as session:
         session.merge(_model_row(model))
         session.commit()
+
+
+def delete_model(directory: str | os.PathLike[str], model_id: str) -> Model | None:
+    """Remove one saved model's row and return what it was, or `None` (#414).
+
+    The artifact file goes after this commits, by the caller: a file removed
+    before a commit that then failed would leave a row naming nothing.
+    """
+    model = read_model(directory, model_id)
+    if model is None:
+        return None
+    with _session(Path(directory)) as session:
+        row = session.get(db.ModelRow, model_id)
+        if row is not None:
+            session.delete(row)
+        session.commit()
+    return model
+
+
+def delete_version(directory: str | os.PathLike[str], version_id: str) -> DatasetVersion | None:
+    """Remove one dataset version's row, and its dataset's when it was the last (#414).
+
+    Whether anything still depends on it is the caller's check; its array is
+    the caller's to remove after this commits, if no other version shares it.
+    """
+    with _session(Path(directory)) as session:
+        row = session.get(db.DatasetVersionRow, version_id)
+        if row is None:
+            return None
+        version = DatasetVersion.model_validate_json(row.document)
+        dataset_id = row.dataset_id
+        session.delete(row)
+        session.flush()
+        remaining = session.scalars(
+            select(db.DatasetVersionRow).where(db.DatasetVersionRow.dataset_id == dataset_id)
+        ).first()
+        if remaining is None:
+            dataset = session.get(db.DatasetRow, dataset_id)
+            if dataset is not None:
+                session.delete(dataset)
+        session.commit()
+    return version
 
 
 # --- The array store ------------------------------------------------------
@@ -998,7 +1059,7 @@ def read_array(directory: str | os.PathLike[str], array_path: str) -> NDArray[np
     over HTTP one issue later.
     """
     path = Path(directory)
-    target = _resolve_inside(path, array_path)
+    target = resolve_inside(path, array_path)
     if not target.exists():
         raise ProjectError(f"{array_path} is recorded but missing from {path}.")
 
@@ -1040,7 +1101,7 @@ def _require_project(path: Path) -> None:
         raise ProjectError(f"{path} is not a project directory: it has no {db.DATABASE_FILE}.")
 
 
-def _resolve_inside(root: Path, relative: str) -> Path:
+def resolve_inside(root: Path, relative: str) -> Path:
     """Resolve `relative` under `root`, refusing anything that escapes it."""
     if Path(relative).is_absolute():
         raise ProjectError(

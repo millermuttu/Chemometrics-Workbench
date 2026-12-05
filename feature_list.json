@@ -161,9 +161,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test deletes a run and a model through the confirmation and renames a run"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-05, feature/414_delete-items. uv run pytest: 1060 passed; ruff check, ruff format --check, mypy clean. New in tests/test_api.py: 'a run is renamed and the outline reads its name' (PATCH /experiments/{id}, empty name 422, unknown 404); 'deleting a run removes only the results nothing else reads' (two PCA runs; deleting the first removes its results/*.json only, deleting the second keeps the file the current pipeline reads and /results/pca still serves; second delete 404); 'deleting a model removes its row and its artifact' (artifact gone, GET 404, second delete 404); 'a version in use is refused by name and an unused one is deleted' (409 version_in_use naming the pipeline's Source, a derived v2, and model 'pca 2'; an unused version is deleted with its dataset and its array; one whose array another version shares keeps the array). In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; pnpm exec playwright test 118 passed (5.7m), including walkthrough.spec.ts 'a run is renamed, and a run and a model are deleted through the confirmation': renames a run in the outline and finds it after a reload, cancels then confirms a model delete from the outline (its tab closes), deletes a run from its own view (its tab closes), and sees the refusal for the Source's version in the dialog.",
+      "notes": "Rows are deleted first and files after the commit; a missing file is not an error. A run's result files go only when no other run's snapshot and not the current pipeline compute the same key. A version is refused while the pipeline's Source reads it, a saved model's run was on it, or another version is derived from it; the dataset row goes with its last version. Deleting a pending or running run is refused (409). The confirmation is ConfirmDelete (role=alertdialog), not window.confirm. Experiment gained an optional name, excluded from its JSON when unset. Tabs showing a deleted item close through a cw:deleted window event from the delete hooks."
     },
     {
       "id": "project-switcher",

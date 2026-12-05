@@ -564,6 +564,8 @@ export function useSavePipeline() {
  * newest. */
 export interface ExperimentRow {
   experiment_id: string;
+  /** What the user called it (#414); `null` reads as "Run N". */
+  name?: string | null;
   status: string;
   started_at: string | null;
   finished_at: string | null;
@@ -882,6 +884,47 @@ export function useSaveModel() {
     onSuccess: (model) => {
       client.setQueryData(["model", model.model_id], model);
       void client.invalidateQueries({ queryKey: ["models"] });
+    },
+  });
+}
+
+/** Deleting and renaming (#414). Each delete refetches what lists the item;
+ * the shell closes any tab left pointing at it. */
+export const DELETED_EVENT = "cw:deleted";
+
+function useRemove(path: (id: string) => string, lists: string[][]) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(path(id), { method: "DELETE" }),
+    onSuccess: (_, id) => {
+      for (const queryKey of lists) void client.invalidateQueries({ queryKey });
+      // The tab id is the last part: a version's tab is its version id.
+      window.dispatchEvent(new CustomEvent(DELETED_EVENT, { detail: id.split("/").at(-1) }));
+    },
+  });
+}
+
+export const useDeleteExperiment = () =>
+  useRemove((id) => `/experiments/${id}`, [["experiments"], ["experiment"], ["pipeline-state"]]);
+
+export const useDeleteModel = () => useRemove((id) => `/models/${id}`, [["models"]]);
+
+/** `id` is `datasetId/versionId`, the route's own two parts. */
+export const useDeleteVersion = () =>
+  useRemove((id) => `/datasets/${id.replace("/", "/versions/")}`, [["datasets"]]);
+
+export function useRenameExperiment() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api<ExperimentRow>(`/experiments/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["experiments"] });
+      void client.invalidateQueries({ queryKey: ["experiment"] });
     },
   });
 }

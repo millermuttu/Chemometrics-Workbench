@@ -75,7 +75,8 @@ test("tabs close, split and overflow into a searchable menu", async ({ page }) =
   test.setTimeout(120_000);
   await open(page);
   const outline = page.getByRole("complementary", { name: "Project outline" });
-  const rows = outline.getByRole("button");
+  // The rows themselves, not their rename and delete actions (#414).
+  const rows = outline.locator(".srow");
   const count = await rows.count();
   const overflow = page.getByRole("button", { name: /more tabs/ });
 
