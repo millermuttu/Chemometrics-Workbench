@@ -236,6 +236,18 @@ export function runLabel(run: ExperimentRow, index: number, total: number): stri
   return run.name || `Run ${total - index}`;
 }
 
+/** Every run's label by id, numbered as the outline numbers them (#434). */
+export function runNames(runs: ExperimentRow[] | undefined): Map<string, string> {
+  return new Map(
+    (runs ?? []).map((run, index, all) => [run.experiment_id, runLabel(run, index, all.length)]),
+  );
+}
+
+/** A run's start to the second (#434): two runs in one minute are two runs. */
+export function runTime(value: string | null): string {
+  return value ? value.replace("T", " ").slice(0, 19) : "—";
+}
+
 /** The one figure a row carries: whichever headline the run has. A run that
  * failed says so instead, because a failed experiment is a result (section 8.2)
  * and its status is the thing to read. */

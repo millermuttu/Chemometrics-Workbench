@@ -349,6 +349,48 @@ test("two runs compare step by step, and the differing node is named", async ({ 
   await expect(view).toContainText("What each scored");
 });
 
+test("runs are named, not timed, and a two-estimator run scores each node apart (#434)", async ({
+  page,
+}) => {
+  // Two runs back to back - usually inside one minute, which read as two
+  // identical timestamps - of a pipeline with more than one estimator.
+  await page.goto("/?token=e2e-token");
+  const status = page.locator(".status");
+  for (let run = 0; run < 2; run += 1) {
+    await page.getByRole("button", { name: "Run pipeline" }).click();
+    await expect(status).toContainText("Done", { timeout: 120_000 });
+  }
+  const served = (await (
+    await page.request.get("/api/experiments", { headers: { Authorization: "Bearer e2e-token" } })
+  ).json()) as { experiment_id: string; name: string | null }[];
+  const total = served.length;
+  const newest = served[0].name || `Run ${total}`;
+  const previous = served[1].name || `Run ${total - 1}`;
+
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: new RegExp(`^${newest}\\b`) }).first().dblclick();
+  const record = page.getByTestId("experiment-view");
+  await expect(record).toBeVisible();
+  // Each estimator's scores under its own label.
+  const scored = record.getByTestId("run-scored-node");
+  await expect.poll(() => scored.count()).toBeGreaterThan(1);
+  await expect(scored.filter({ hasText: /PCA/ }).first()).toBeVisible();
+
+  // The options name the runs, with their figure and the time to the second.
+  const picker = page.getByTestId("compare-with");
+  const option = picker.locator("option", { hasText: new RegExp(`^${previous} · `) });
+  await expect(option).toHaveCount(1);
+  await expect(option).toHaveText(/\d{2}:\d{2}:\d{2}$/);
+  await picker.selectOption({ value: served[1].experiment_id });
+
+  const view = page.getByTestId("lineage-view");
+  await expect(view).toContainText(`${newest} (`);
+  await expect(view).toContainText(`against ${previous} (`);
+  await expect(view.locator("th", { hasText: newest }).first()).toBeVisible();
+  await expect(view.locator("th", { hasText: previous }).first()).toBeVisible();
+  await expect.poll(() => view.getByTestId("lineage-scores-node").count()).toBeGreaterThan(1);
+});
+
 test("a model saved from the analysis tab appears in the outline", async ({ page }) => {
   // #219. The project has a fitted PLS by now - the tests above ran one under
   // a train/test split and added a second on a foldable chain - so this saves

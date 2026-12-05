@@ -7,7 +7,14 @@ import {
 import { ConfirmDelete } from "@/shell/ConfirmDelete";
 import { CannotLoad } from "@/states/CannotLoad";
 import { DownloadButton } from "@/screens/DownloadButton";
-import { RUN_CONSEQUENCE, nodeLabel } from "@/shell/Sidebar";
+import {
+  RUN_CONSEQUENCE,
+  nodeLabel,
+  nodeLabels,
+  runFigure,
+  runNames,
+  runTime,
+} from "@/shell/Sidebar";
 import { parameterLine } from "@/canvas/graph";
 
 /** One run's record: what it ran, against what, what it scored, and where (#209).
@@ -20,12 +27,9 @@ import { parameterLine } from "@/canvas/graph";
  * (`metrics-and-validation.md` section 11).
  */
 
-function when(value: string | null): string {
-  if (!value) return "—";
-  // The record's own ISO string, to the minute: a run is identified by its
-  // recipe and its data, and the clock is context rather than identity.
-  return value.replace("T", " ").slice(0, 16);
-}
+// The record's own ISO string, to the second (#434): to the minute, two runs
+// started together read the same.
+const when = runTime;
 
 function metric(value: number | null | undefined, digits = 4): string {
   return value == null ? "—" : value.toFixed(digits);
@@ -53,8 +57,28 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-function Metrics({ record }: { record: ExperimentRecord }) {
-  const m = record.metrics;
+/** What a run scored, under each estimator's label (#434), so a PCA's
+ * variance and a PLS's errors are not read as one model's. A run recorded
+ * before per-node metrics shows its one headline block. */
+function Scored({ record }: { record: ExperimentRecord }) {
+  const byNode = Object.entries(record.node_metrics ?? {});
+  if (byNode.length === 0) return <Metrics metrics={record.metrics} />;
+  const labels = nodeLabels(record.pipeline_snapshot.nodes);
+  return (
+    <>
+      {byNode.map(([id, metrics]) => (
+        <div key={id} data-testid="run-scored-node" data-node={id}>
+          <div className="mono" style={{ padding: "4px 14px 2px", color: "var(--ink)", fontWeight: 600 }}>
+            {labels.get(id) ?? id}
+          </div>
+          <Metrics metrics={metrics} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function Metrics({ metrics: m }: { metrics: ExperimentRecord["metrics"] }) {
   if (!m) {
     return (
       <div className="empty" style={{ padding: "0 14px 6px" }}>
@@ -108,6 +132,7 @@ function CompareWith({
   onCompareRuns: (left: string, right: string) => void;
 }) {
   const runs = useExperiments();
+  const names = runNames(runs.data);
   const others = (runs.data ?? []).filter((row) => row.experiment_id !== experimentId);
   if (others.length === 0) return null;
   return (
@@ -122,7 +147,7 @@ function CompareWith({
       <option value="">Compare with…</option>
       {others.map((row) => (
         <option key={row.experiment_id} value={row.experiment_id}>
-          {when(row.started_at)} · {row.status} · {row.n_nodes} nodes
+          {names.get(row.experiment_id)} · {runFigure(row)} · {when(row.started_at)}
         </option>
       ))}
     </select>
@@ -259,7 +284,7 @@ export function ExperimentView({
         </Section>
 
         <Section label="What it scored">
-          <Metrics record={run} />
+          <Scored record={run} />
         </Section>
 
         <Section label="Where">

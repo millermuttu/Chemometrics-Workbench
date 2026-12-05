@@ -1301,6 +1301,33 @@ def test_the_experiment_carries_a_regressions_named_metrics(
     assert "spe_limit" in metrics.extra
 
 
+def test_a_run_with_two_estimators_records_each_ones_metrics(
+    project: tuple[Path, DatasetVersion],
+) -> None:
+    """#434: one `metrics` block mixed a PCA and a PLS in the run view. Each
+    estimator's own metrics are kept by node id; the headline stays the last."""
+    directory, version = project
+    pipeline = _pipeline(
+        version.version_id,
+        PreprocessNode(id="centre", inputs=("source",), step=MeanCentre()),
+        EstimatorNode(id="pca", inputs=("centre",), spec=PCASpec(n_components=3)),
+        EstimatorNode(
+            id="pls", inputs=("centre",), spec=PLSRegressionSpec(n_components=3, target="fat")
+        ),
+    )
+    run = execute(directory, pipeline, version)
+    experiment = experiment_for(pipeline, version, run)
+
+    assert set(experiment.node_metrics) == {"pca", "pls"}
+    assert experiment.node_metrics["pls"].rmsec == run.results["pls"].metrics["rmsec"]
+    assert experiment.node_metrics["pca"].rmsec is None
+    assert experiment.metrics == experiment.node_metrics[list(run.results)[-1]]
+    # A record written before #434 has none, and reads back as empty.
+    old = experiment.model_dump(mode="json")
+    del old["node_metrics"]
+    assert type(experiment).model_validate(old).node_metrics == {}
+
+
 def test_a_decompositions_experiment_leaves_the_regression_fields_absent(
     project: tuple[Path, DatasetVersion],
 ) -> None:

@@ -383,6 +383,10 @@ def _unset(value: object) -> bool:
     return value is None
 
 
+def _empty(value: object) -> bool:
+    return not value
+
+
 class _Grouped(Frozen):
     """`group_by` names a metadata column whose rows always fall on one side
     together (`metrics-and-validation.md` §8.8, #329). It is left out of the dump
@@ -780,6 +784,14 @@ class Experiment(Base):
     status: ExperimentStatus = ExperimentStatus.PENDING
     resolved_splits: list[ResolvedSplit] = Field(default_factory=list)
     metrics: Metrics | None = None
+    node_metrics: dict[str, Metrics] = Field(
+        default_factory=dict,
+        exclude_if=_empty,
+        description=(
+            "Each estimator node's own metrics, by node id (#434). `metrics` is the last "
+            "estimator's; a run with two shows both here. Absent on runs recorded before."
+        ),
+    )
     environment: Environment | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
