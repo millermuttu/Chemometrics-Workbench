@@ -19,7 +19,7 @@ export function Provenance({ entries }: { entries: [string, string][] }) {
         onClick={() => setOpen(!open)}
       >
         <span>Provenance record</span>
-        <span className="sdim mono">{open ? "−" : "+"}</span>
+        <span className="sdim mono" aria-hidden="true">{open ? "−" : "+"}</span>
       </button>
       {open ? (
         <div style={{ padding: "0 0 8px" }}>

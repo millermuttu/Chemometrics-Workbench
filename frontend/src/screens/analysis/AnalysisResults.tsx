@@ -977,15 +977,12 @@ function Flags({
                   key={sample.index}
                   data-testid="flag-row"
                   data-index={sample.index}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={picked === sample.index}
+                  // #421: the row is clicked with the mouse; from the
+                  // keyboard, its sample is the button (a row holding the
+                  // checkbox cannot also be one).
                   onClick={() => onPick(sample.index)}
                   onMouseEnter={() => onHover(sample.index)}
                   onMouseLeave={() => onHover(null)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") onPick(sample.index);
-                  }}
                   style={{
                     cursor: "pointer",
                     background: picked === sample.index ? "var(--sunken)" : undefined,
@@ -1001,7 +998,17 @@ function Flags({
                     />
                   </td>
                   <td className="mono" style={{ color: "var(--ink)" }}>
-                    {sample.sample_id}
+                    <button
+                      type="button"
+                      className="cellbtn"
+                      aria-pressed={picked === sample.index}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPick(sample.index);
+                      }}
+                    >
+                      {sample.sample_id}
+                    </button>
                   </td>
                   <td className="mono" data-testid="flag-count">
                     {flag.n_rules}

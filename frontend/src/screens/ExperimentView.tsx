@@ -226,7 +226,8 @@ export function ExperimentView({
         </div>
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+      {/* #421: focusable, so the keyboard can scroll it. */}
+      <div tabIndex={0} aria-label="Run record" style={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
         {/* A failed experiment is a result, and the cause is what it holds. */}
         {run.error ? (
           <div

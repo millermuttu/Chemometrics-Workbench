@@ -2,6 +2,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 import { spectraCsv } from "./spectra-file";
@@ -36,6 +37,15 @@ test("an empty project offers the one action that matters", async ({ page }) => 
   const run = page.getByRole("button", { name: "Run pipeline" });
   await expect(run).toBeDisabled();
   await expect(run).toHaveAttribute("title", "Nothing to run yet: import a dataset first.");
+
+  // #421: the first screen passes axe at serious or critical, in both themes.
+  for (let theme = 0; theme < 2; theme++) {
+    const found = (await new AxeBuilder({ page }).analyze()).violations.filter((violation) =>
+      ["serious", "critical"].includes(violation.impact ?? ""),
+    );
+    expect(found.map((violation) => violation.id)).toEqual([]);
+    await page.getByRole("button", { name: /Switch to (dark|light) theme/ }).click();
+  }
 
   await page.getByRole("button", { name: "Import data" }).click();
   await expect(page.getByRole("heading", { name: "Import data" })).toBeVisible();

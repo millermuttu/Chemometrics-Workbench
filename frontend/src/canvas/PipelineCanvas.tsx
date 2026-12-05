@@ -249,6 +249,19 @@ export function PipelineCanvas({
   // #416: F fits the canvas; Delete or Backspace asks to remove the node
   // that has keyboard focus. Focus rather than a click, because a click on a
   // node opens its tab and the canvas with it is gone.
+  const keyboard = useRef({
+    open: (id: string) => onOpenNode(id, labels.get(id) ?? id),
+    add: (id: string, box: DOMRect) => {
+      const node = flow.current?.getNode(id);
+      if (!node) return;
+      setDropped({
+        parent: id,
+        at: { x: node.position.x + 200, y: node.position.y },
+        screen: { x: box.right, y: box.top },
+      });
+    },
+  });
+  keyboard.current.open = (id: string) => onOpenNode(id, labels.get(id) ?? id);
   const removable = useRef(new Set<string>());
   removable.current = new Set(nodes.filter((node) => node.type !== "source").map((node) => node.id));
   useEffect(() => {
@@ -259,11 +272,25 @@ export function PipelineCanvas({
         void flow.current?.fitView();
         return;
       }
+      const element = (document.activeElement as HTMLElement | null)?.closest<HTMLElement>(
+        ".react-flow__node",
+      );
+      const id = element?.getAttribute("data-id");
+      if (!element || !id || id.startsWith("draft-")) return;
+      // #421: a focused node opens with Enter, as a click opens it, and A
+      // opens the add-step menu after it, as a drag from its port does.
+      if (event.key === "Enter") {
+        event.preventDefault();
+        keyboard.current.open(id);
+        return;
+      }
+      if (event.key === "a" || event.key === "A") {
+        event.preventDefault();
+        keyboard.current.add(id, element.getBoundingClientRect());
+        return;
+      }
       if (event.key !== "Delete" && event.key !== "Backspace") return;
-      const id = (document.activeElement as HTMLElement | null)
-        ?.closest<HTMLElement>(".react-flow__node")
-        ?.getAttribute("data-id");
-      if (!id || !removable.current.has(id)) return;
+      if (!removable.current.has(id)) return;
       event.preventDefault();
       setRemoving(id);
     };
@@ -385,6 +412,19 @@ export function PipelineCanvas({
           role="menu"
           aria-label="Add a step"
           data-testid="add-step-menu"
+          // #421: opened from the keyboard or a drag, it takes the focus on
+          // its first step it can add, and Esc puts it away.
+          ref={(menuElement) => {
+            if (menuElement && !menuElement.contains(document.activeElement)) {
+              menuElement.querySelector<HTMLButtonElement>("button[role=menuitem]:not(:disabled)")?.focus();
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              setDropped(null);
+            }
+          }}
           style={{
             position: "fixed",
             // Opens away from the nearer window edge, so a drop low or far
@@ -421,6 +461,10 @@ export function PipelineCanvas({
                   role="menuitem"
                   disabled={step.disabled !== undefined}
                   title={step.disabled}
+                  // #421: named by its step; why it cannot be added is the
+                  // description, not the name.
+                  aria-label={step.kind}
+                  aria-description={step.disabled}
                   className="srow"
                   style={{ display: "block", width: "100%", textAlign: "left", padding: "3px 8px" }}
                   onClick={() => {
