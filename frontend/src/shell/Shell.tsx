@@ -38,6 +38,7 @@ import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
 import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
 import { nodeMetrics } from "@/shell/nodeMetrics";
+import { mod, ShortcutsOverlay, typing } from "@/shell/shortcuts";
 import { emptyTabs, restorable, tabsReducer, type Tab, type TabState } from "@/shell/tabs";
 import { classColumns as classColumnsOf } from "@/shell/classColumns";
 
@@ -413,6 +414,46 @@ export function Shell() {
    * the status bar like any other. */
   const rerun = useCallback(() => void attempt(startRun), [attempt, startRun]);
 
+  // #416: the shell's shortcuts. Read through a ref so one listener, bound
+  // once, always acts on this render's state.
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  keys.current = (event) => {
+    if (event.defaultPrevented || typing(event)) return;
+    const running = job.data?.status === "running" || job.data?.status === "queued";
+    const order = state.tabs.map((tab) => tab.id);
+    const at = order.indexOf(state.activeId ?? "");
+    const act = (action: () => void) => {
+      event.preventDefault();
+      action();
+    };
+    if (event.key === "?") return act(() => setShowShortcuts((shown) => !shown));
+    if (event.key === "Escape" && running && jobId) return act(() => cancel.mutate(jobId));
+    if (mod(event) && event.key === "Enter") {
+      if (saving > 0 || nothingToRun !== null || running) return;
+      return act(() => {
+        setDismissedFailure(false);
+        void attempt(startRun);
+      });
+    }
+    const key = event.key.toLowerCase();
+    if ((mod(event) || event.altKey) && key === "w" && state.activeId)
+      return act(() => dispatch({ type: "close", id: state.activeId! }));
+    if (mod(event) && (event.key === "PageDown" || event.key === "PageUp") && order.length) {
+      const step = event.key === "PageDown" ? 1 : -1;
+      return act(() =>
+        dispatch({ type: "activate", id: order[(at + step + order.length) % order.length] }),
+      );
+    }
+    if (mod(event) && key === "b") return act(() => setSidebarCollapsed(!sidebarCollapsed));
+    if (mod(event) && key === "i") return act(() => setInspectorCollapsed(!inspectorCollapsed));
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
+
   const open = useCallback(
     (tab: Omit<Tab, "transient">, transient: boolean) =>
       dispatch({ type: "open", tab, transient }),
@@ -697,6 +738,8 @@ export function Shell() {
         </div>
       </div>
 
+
+      {showShortcuts ? <ShortcutsOverlay onClose={() => setShowShortcuts(false)} /> : null}
 
       <StatusBar
         job={job.data}
