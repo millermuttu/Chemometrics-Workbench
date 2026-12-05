@@ -126,6 +126,22 @@ export function specFor(schema: StepSchema | undefined, kind: string): StepSpec 
   return schema ? stepSpecs(schema).find((spec) => spec.kind === kind) : undefined;
 }
 
+/** A field's valid range in words (#419), from the same bounds
+ * `checkBounds` enforces: "2 or more", "0 to 2", "between 0 and 1". Empty
+ * for a field without numeric bounds. */
+export function rangeText(field: FieldSpec): string {
+  if (field.kind !== "number" && field.kind !== "integer") return "";
+  const low = field.minimum ?? field.exclusiveMinimum;
+  const high = field.maximum ?? field.exclusiveMaximum;
+  const strict = field.exclusiveMinimum !== undefined || field.exclusiveMaximum !== undefined;
+  if (low !== undefined && high !== undefined) {
+    return strict ? `between ${low} and ${high}, exclusive` : `${low} to ${high}`;
+  }
+  if (low !== undefined) return field.exclusiveMinimum !== undefined ? `above ${low}` : `${low} or more`;
+  if (high !== undefined) return field.exclusiveMaximum !== undefined ? `below ${high}` : `${high} or less`;
+  return "";
+}
+
 /** The bounds a single field can be checked against without asking anyone.
  * Returns the message to show, or null when the value is allowed. */
 export function checkBounds(field: FieldSpec, value: number | string | null): string | null {

@@ -461,9 +461,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test reads one description in the inspector"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-06, feature/419_parameter-help. uv run pytest 1069 passed; ruff check, ruff format --check, mypy clean. tests/test_api.py 'every step parameter says what it does' finds a description on all 75 fields of /api/schema/steps; fails with models.py stashed (37 missing). In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 197 passed, including rangeText's wording of each kind of bound. inspector.spec.ts 'a split is edited like a step' reads 'Folds; each row is held out in exactly one. · 2 or more' and the Shuffle help in the inspector; fails with frontend/src and models.py stashed. Full playwright suite: 130 passed, 1 failed (analysis.spec.ts #430 save model, passed on --last-failed; second occurrence, #451 commented with a likely fix).",
+      "notes": "The 37 missing descriptions were written into models.py Field(description=...), each read against its source: splits against metrics-and-validation.md §8.3-8.8 (stratify, group, repeated seed + r), Savitzky-Golay and baselines against smoothing-and-baselines.md, PLS algorithm against pls-regression.md (NIPALS and SIMPLS agree for one response), normalise against preprocessing.py's Normalise (area is the signed sum), RangeSelect against RangeSelectTransformer (axis units, inclusive). ParameterForm shows the description and rangeText(field) under each field; the description was a hover title before."
     },
     {
       "id": "error-messages",

@@ -208,6 +208,9 @@ test("a split is edited like a step, and the edit reaches the pipeline", async (
   const shuffle = inspector.getByRole("checkbox", { name: "Shuffle" });
   await expect(shuffle).toBeChecked();
   await expect(inspector.getByText("N splits", { exact: true })).toBeVisible();
+  // #419: each field says what it does and what it accepts, from models.py.
+  await expect(inspector.getByText("Folds; each row is held out in exactly one. · 2 or more")).toBeVisible();
+  await expect(inspector.getByText(/^Shuffle the rows before folding/)).toBeVisible();
 
   await inspector.getByLabel("N Splits").fill("5");
   await inspector.getByRole("button", { name: "Apply and re-run" }).click();
