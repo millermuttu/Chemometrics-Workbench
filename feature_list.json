@@ -235,9 +235,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test finds Run disabled with its reason on an empty project, imports, and finds no banner and Run enabled"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/432_run-button-state. uv run pytest 1064 passed. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; empty.spec.ts 10 passed: 'an empty project offers the one action that matters' finds Run pipeline disabled with title 'Nothing to run yet: import a dataset first.' (fails with src/ stashed: Expected disabled, Received enabled); 'confirming the preview opens the dataset' finds no alert after the import and Run pipeline enabled with no title. Full playwright suite 121 passed, 1 failed (inspector.spec.ts 'a PLS target is chosen from the dataset's own columns', passed on --last-failed): #451, commented there.",
+      "notes": "Run pipeline is disabled only when the project has no pipeline (no dataset). The issue also asked for disabling when the pipeline has no estimator; not done, because a source-only or preprocessing-only run is a real action - it computes the spectra the spectra view draws, and empty.spec.ts 'a corrected axis kind' depends on it. The action-failed banner clears whenever the pipeline query's data changes (an import starts one, a save edits it); with Run disabled on an empty project the audit's banner can no longer arise, so the clearing has no e2e of its own. Server message capitalised: 'This project has no pipeline yet. Import a dataset, and one is started for it.'"
     },
     {
       "id": "import-preview-roles",

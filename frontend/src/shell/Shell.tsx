@@ -316,7 +316,15 @@ export function Shell() {
   const [dismissedFailure, setDismissedFailure] = useState(false);
   /** A save or a run the server refused. Its sentence is the message: without
    * this, Apply and Run failed as an unhandled rejection and nothing moved. */
+  /** Why Run pipeline cannot start, or null when it can (#432). Only a
+   * project with no dataset has nothing to run: a source alone is worth
+   * running, because the spectra it draws are a result. */
+  const nothingToRun = pipeline.data ? null : "Nothing to run yet: import a dataset first.";
   const [actionError, setActionError] = useState<string | null>(null);
+  // #432: a refusal describes the pipeline as it was. Once the pipeline
+  // changes - an import starts one, a save edits it - the banner is about
+  // something that is no longer there, so it goes.
+  useEffect(() => setActionError(null), [pipeline.data]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const job = useJob(jobId);
@@ -539,7 +547,9 @@ export function Shell() {
             className="btn btn-p"
             // #291: not while a save is in flight, or the run executes the
             // recipe before the save and reports "Done" over a stale canvas.
-            disabled={saving > 0}
+            // #432: nor when there is nothing to run, and the tooltip says why.
+            disabled={saving > 0 || nothingToRun !== null}
+            title={nothingToRun ?? undefined}
             onClick={() => {
               setDismissedFailure(false);
               void attempt(startRun);
