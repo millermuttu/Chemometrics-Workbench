@@ -125,8 +125,28 @@ test("both themes are the artboard's palettes", async ({ page }) => {
     page.evaluate(() => getComputedStyle(document.querySelector(".app")!).getPropertyValue("--accent").trim());
 
   expect((await accent()).toUpperCase()).toBe("#0B6B62");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   expect((await accent()).toUpperCase()).toBe("#54BFAB");
+});
+
+/** #412: a moon offers the dark theme, a sun the light, named for what it does. */
+test("the theme toggle is an icon named for the theme it switches to", async ({ page }) => {
+  await open(page);
+  const app = page.locator(".app");
+  await expect(app).toHaveClass(/\bt-light\b/);
+  const toDark = page.getByRole("button", { name: "Switch to dark theme" });
+  await expect(toDark).toHaveAttribute("title", "Switch to dark theme");
+  await expect(toDark.locator("svg")).toHaveCount(1);
+  await toDark.click();
+  await expect(app).toHaveClass(/\bt-dark\b/);
+  const toLight = page.getByRole("button", { name: "Switch to light theme" });
+  await expect(toLight).toHaveAttribute("title", "Switch to light theme");
+  await toLight.click();
+  await expect(app).toHaveClass(/\bt-light\b/);
+  // The same height as the header's other buttons.
+  const height = async (name: string) =>
+    (await page.getByRole("button", { name }).boundingBox())?.height;
+  expect(await height("Switch to dark theme")).toBe(await height("Import…"));
 });
 
 test("without a token the shell says so, rather than loading forever", async ({ page }) => {

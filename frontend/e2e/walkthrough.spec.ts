@@ -147,7 +147,7 @@ test("the whole path: empty project to a scores plot the kernel produced", async
       getComputedStyle(document.querySelector(".app")!).getPropertyValue("--accent").trim(),
     );
   expect((await accent()).toUpperCase()).toBe("#0B6B62");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   expect((await accent()).toUpperCase()).toBe("#54BFAB");
   await expect(page.getByTestId("scores-plot")).toBeVisible();
 });
