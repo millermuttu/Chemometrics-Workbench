@@ -31,9 +31,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test drags each handle wider and narrower and asserts the panel's box equals the wrapper's at both widths; it fails with the change stashed"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-05, feature/410_panel-resize-gap. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 186 passed (19 files); pnpm build built; pnpm exec playwright test 112 passed (5.6m), including shell.spec.ts 'each panel fills its wrapper as its handle drags wider and narrower'. With the CSS change not applied (test only, after pnpm build) that test fails: Expected 368, Received 248 - the sidebar panel kept 248 px inside a 368 px wrapper. 'the regions carry the artboard's measurements' still finds .side 248 and .insp 292 at the defaults.",
+      "notes": "The fix is CSS only: .side and .insp fill their wrapper (flex:1; min-width:0) and the 248/292 defaults live only in useResizable; the 44 px rail keeps flex:none."
     },
     {
       "id": "usability-audit",
