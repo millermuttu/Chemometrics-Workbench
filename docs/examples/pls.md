@@ -49,8 +49,10 @@ components whose RMSECV is within one standard deviation of the lowest. **Calibr
 gives that deviation as the **RMSECV spread** across the ten folds, a spread of 0.32. So look for
 the first component count below 2.51. That is **4 components**.
 
-Set **N Components** to `4` and click **Apply and re-run**. The header and **Calibration metrics**
-now read:
+The curve marks that count with a ring, "one SD at A = 4" in its note. Click the point at 4 on the
+curve, or set **N Components** to `4` and click **Apply and re-run**. The curve keeps all ten
+points, so the evidence for the choice stays in view. The header and **Calibration metrics** now
+read:
 
 | | |
 | --- | --- |

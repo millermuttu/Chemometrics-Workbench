@@ -839,9 +839,11 @@ def results_payload(
         # curve is lifted out of the flat table so a screen plots it without
         # parsing key names, and the table keeps every key regardless.
         payload["metrics"] = dict(result.metrics)
+        # #439: every point the executor computed, which can run past the
+        # node's own `A`; `chosen` below says which one the node is at.
         payload["rmsecv_curve"] = [
             result.metrics[key]
-            for key in (f"rmsecv_a{a}" for a in range(1, result.n_components + 1))
+            for key in (f"rmsecv_a{a}" for a in range(1, CURVE_LIMIT + 1))
             if key in result.metrics
         ]
         # §15 (#373): the same curve against its named parameter, the shape
@@ -1076,6 +1078,10 @@ def _robust_distances(key: str, scores: bytes, n_components: int) -> NDArray[np.
     # ponytail: per-process memo; vectorise the 500 starts if a first view is too slow.
     values = np.frombuffer(scores, dtype=np.float64).reshape(-1, n_components)
     return outliers.min_cov_det(values).distances
+
+
+#: No curve is longer than this; the executor's ceiling or a node's own `A`.
+CURVE_LIMIT = 200
 
 
 def _observed_class(result: EstimatorResult, version: DatasetVersion) -> list[int | None]:

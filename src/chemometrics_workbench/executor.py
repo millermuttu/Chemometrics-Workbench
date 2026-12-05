@@ -861,6 +861,10 @@ def capture_environment() -> Environment:
 _NAMED_METRICS = ("rmsec", "rmsecv", "rmsep", "r2", "q2", "bias", "accuracy")
 
 
+#: How far an RMSECV curve runs when the node asks for fewer components (#439).
+CURVE_CEILING = 10
+
+
 def metrics_for(result: EstimatorResult) -> Metrics:
     """One estimator's flat metrics table as the schema's `Metrics`.
 
@@ -1611,10 +1615,23 @@ def _fit_regression(
         # 1 + k, so PLS's one-fit-per-fold curve is OPLS's over its orthogonal
         # components; OPLS's own components do not nest, so it cannot run it.
         curve_estimator = PLS if issubclass(estimator, OPLS) else estimator
-        curve = rmsecv_curve(parent.arrays, response, folds, a, curve_estimator)
+        # #439: the curve runs past `A` to a ceiling, so choosing fewer
+        # components keeps the evidence for the choice on screen. Never past
+        # what every fold's training rows and the variables can carry; OPLS's
+        # curve is over its own components and stays at `A`.
+        reach = a
+        if not issubclass(estimator, OPLS):
+            smallest = min(len(one.train) for one in folds)
+            reach = max(a, min(CURVE_CEILING, smallest - 1, matrix.shape[1]))
+        try:
+            curve = rmsecv_curve(parent.arrays, response, folds, reach, curve_estimator)
+        except ValueError:
+            # A rank below the ceiling: the curve the node asked for still exists.
+            curve = rmsecv_curve(parent.arrays, response, folds, a, curve_estimator)
         for index, value in enumerate(curve, start=1):
             metrics[f"rmsecv_a{index}"] = float(value)
-        metrics["rmsecv"] = float(curve[-1])
+        # The node's own `A`, not the end of the curve.
+        metrics["rmsecv"] = float(curve[a - 1])
 
         cross_validated = cross_validated_predictions(parent.arrays, response, folds, a, estimator)
         # §6: PRESS over the whole calibration set, against the full
@@ -1629,6 +1646,18 @@ def _fit_regression(
         # against how much it moves.
         per_fold = [metrics[f"rmsecv_fold_{i}"] for i in range(len(folds))]
         metrics["rmsecv_std"] = float(np.std(per_fold, ddof=1)) if len(per_fold) > 1 else 0.0
+        # #439: the one-standard-deviation rule reads the spread at the
+        # curve's minimum, so its answer does not move when a smaller `A` is
+        # chosen from the same curve.
+        lowest = int(np.argmin(curve)) + 1
+        if lowest == a:
+            metrics["rmsecv_std_at_min"] = metrics["rmsecv_std"]
+        else:
+            at_min = cross_validated_predictions(
+                parent.arrays, response, folds, lowest, curve_estimator
+            )
+            spread = [validation.rmse(response[one.test], at_min[one.test]) for one in folds]
+            metrics["rmsecv_std_at_min"] = float(np.std(spread, ddof=1))
 
     return EstimatorResult(
         node_id=node.id,

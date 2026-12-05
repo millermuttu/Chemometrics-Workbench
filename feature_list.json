@@ -364,9 +364,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test fits 10, clicks 4, finds the node re-run at 4 with the curve spanning 1-10 and the one-SD marker at the count tests/test_examples.py quotes"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, fix/439_tuning-curve-pick. uv run pytest 1067 passed; ruff check, ruff format --check, mypy clean. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 191 passed; pnpm build built. tests/test_examples.py 'every number the pls example quotes' now asserts that after refitting at the chosen 4 the served curve equals the ten-point one, chosen is 4, RMSECV is curve[3], rmsecv_std_at_min at A=10 is the quoted spread, and the one-SD rule from it gives 4; fails with src/ stashed (curve shrank to four points). docs-examples.spec.ts fits 10, finds the curve over 1–10 with the one-SD marker at 4, clicks the point at 4, and finds the header at 4 components with the curve still over 1–10 and the marker at 4; fails with src/ and frontend/src stashed. Full playwright suite 128 passed, 1 failed: analysis.spec.ts '#428 repeated Apply' asserted the curve length equals the count, which #439 changes on purpose; it now reads the chosen line, and analysis.spec.ts passes whole.",
+      "notes": "executor: a PLS/PCR curve runs to max(A, min(CURVE_CEILING=10, smallest fold's training rows - 1, variables)), falling back to A on a rank error; OPLS stays at A. metrics['rmsecv'] is the curve at A, not its end. rmsecv_std_at_min is the folds' RMSE spread at the curve's minimum (one extra cross-validation when the minimum is not A). api serves every rmsecv_a key. Frontend: usePlot takes an onClick; RmsecvCurve marks oneSdChoice with a ring, says 'one SD at A = n' and 'click a point to fit it', and a click on a components or orthogonal-components curve writes n_components through Shell.applyEdit and runs. docs/examples/pls.md says the curve can be clicked."
     },
     {
       "id": "formatting",

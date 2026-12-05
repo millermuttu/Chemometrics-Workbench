@@ -71,10 +71,49 @@ test("the two worked examples, step by step", async ({ page }) => {
   const header = page.getByTestId("analysis-header");
   await expect(header).toContainText("PLS on fat 10 components", { timeout: 120_000 });
 
-  // Step 2: the curve over ten components, then the chosen four.
+  // Step 2: the curve over ten components, then the chosen four - picked
+  // from the curve itself (#439), where the one-SD rule is marked.
   await shoot(page, "ex-rmsecv");
-  await apply(page, { "N Components": "4" });
+  const curve = page.getByTestId("rmsecv-plot");
+  const read = () =>
+    curve.evaluate((element) => {
+      const data = (element as unknown as { data: { name?: string; x: number[]; y: number[] }[] }).data;
+      return {
+        values: data[0].x,
+        marked: data.find((trace) => trace.name === "one SD")?.x ?? [],
+        at4: data[0].y[data[0].x.indexOf(4)],
+      };
+    });
+  const before = await read();
+  expect(before.values).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  // The count tests/test_examples.py quotes as docs/examples/pls.md's "4 components".
+  expect(before.marked).toEqual([4]);
+
+  await curve.scrollIntoViewIfNeeded();
+  const box = (await curve.boundingBox())!;
+  const at = await curve.evaluate(
+    (element, point) => {
+      const layout = (
+        element as HTMLElement & {
+          _fullLayout: {
+            margin: { l: number; t: number };
+            xaxis: { l2p: (v: number) => number };
+            yaxis: { l2p: (v: number) => number };
+          };
+        }
+      )._fullLayout;
+      return {
+        x: layout.margin.l + layout.xaxis.l2p(point.x),
+        y: layout.margin.t + layout.yaxis.l2p(point.y),
+      };
+    },
+    { x: 4, y: before.at4 },
+  );
+  await page.mouse.click(box.x + at.x, box.y + at.y);
   await expect(header).toContainText("PLS on fat 4 components", { timeout: 120_000 });
+  // The evidence for the choice stays on screen.
+  await expect.poll(async () => (await read()).values).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+  expect((await read()).marked).toEqual([4]);
   await shoot(page, "ex-pls");
 
   await canvas(page);

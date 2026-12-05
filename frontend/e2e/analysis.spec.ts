@@ -1047,10 +1047,17 @@ test("an open tab's plots survive repeated Apply and re-run (#428)", async ({ pa
       await expect(page.getByTestId("analysis-header")).toContainText(`${count} components`, {
         timeout: 60_000,
       });
-      // The curve has one point per component, so its length says the tab
-      // has redrawn with this run, not only that the header has.
+      // The curve's chosen line moves to the fitted count, so it says the tab
+      // has redrawn with this run, not only that the header has. (The curve
+      // itself keeps its range since #439.)
       await expect
-        .poll(async () => (await drawn(page, "rmsecv-plot")).points[0], { timeout: 15_000 })
+        .poll(
+          () =>
+            page.getByTestId("rmsecv-plot").evaluate(
+              (element) => (element as unknown as { layout: { shapes: { x0: number }[] } }).layout.shapes[0]?.x0,
+            ),
+          { timeout: 15_000 },
+        )
         .toBe(Number(count));
     }
     for (const id of PLOTS) {
