@@ -12,6 +12,7 @@ frontend already renders.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from collections.abc import Iterator
 from itertools import pairwise
@@ -1462,3 +1463,95 @@ def test_a_version_in_use_is_refused_by_name_and_an_unused_one_is_deleted(
     assert (
         delete(bare["dataset"]["dataset_id"], bare["versions"][0]["version_id"]).status_code == 404
     )
+
+
+# --------------------------------------------------------------------------
+# switching projects in place (#415)
+# --------------------------------------------------------------------------
+
+
+def test_a_new_project_is_created_switched_to_and_the_first_reopened(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    first = client.get("/api/projects").json()[0]
+
+    second_dir = tmp_path / "second"
+    created = client.post("/api/projects", json={"path": str(second_dir), "name": "second"})
+    assert created.status_code == 201, created.text
+    assert created.json()["name"] == "second"
+    # Every route now reads the new project: it holds nothing yet.
+    [current] = client.get("/api/projects").json()
+    assert current["project_id"] == created.json()["project_id"]
+    assert client.get(f"/api/projects/{current['project_id']}/datasets").json() == []
+
+    recent = client.get("/api/projects/recent").json()
+    assert [entry["name"] for entry in recent[:2]] == ["second", first["name"]]
+    assert recent[0]["current"] and recent[0]["exists"] and not recent[1]["current"]
+
+    reopened = client.post("/api/projects/open", json={"path": str(project)})
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["project_id"] == first["project_id"]
+    datasets = client.get(f"/api/projects/{first['project_id']}/datasets").json()
+    assert [entry["dataset"]["name"] for entry in datasets] == ["tecator_subset"]
+
+
+def test_a_switch_is_refused_onto_a_folder_that_is_not_one_or_is_not_empty(
+    client: TestClient, tmp_path: Path
+) -> None:
+    client.get("/api/projects")
+    busy = tmp_path / "busy"
+    busy.mkdir()
+    (busy / "notes.txt").write_text("mine")
+
+    created = client.post("/api/projects", json={"path": str(busy), "name": "x"})
+    assert created.status_code == 409
+    assert "is not empty and is not a project" in created.json()["error"]["message"]
+
+    opened = client.post("/api/projects/open", json={"path": str(busy)})
+    assert opened.status_code == 422
+    assert opened.json()["error"]["code"] == "not_a_project"
+    assert "has no project.db" in opened.json()["error"]["message"]
+
+    relative = client.post("/api/projects/open", json={"path": "relative/folder"})
+    assert relative.status_code == 422 and relative.json()["error"]["code"] == "invalid_path"
+    # Nothing moved: the start-up project is still the one served.
+    assert client.get("/api/projects/recent").json()[0]["current"]
+
+
+def test_a_switch_is_refused_while_a_run_is_in_progress(client: TestClient, tmp_path: Path) -> None:
+    from chemometrics_workbench import api
+
+    client.get("/api/projects")
+    release = threading.Event()
+    job = api.JOBS.submit("held", lambda reporter: release.wait(30))
+    try:
+        refused = client.post("/api/projects", json={"path": str(tmp_path / "next"), "name": "n"})
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "job_running"
+        assert job.job_id in refused.json()["error"]["message"]
+    finally:
+        release.set()
+    deadline = time.monotonic() + 10
+    while not api.JOBS.get(job.job_id).status.finished:  # type: ignore[union-attr]
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    allowed = client.post("/api/projects", json={"path": str(tmp_path / "next"), "name": "n"})
+    assert allowed.status_code == 201, allowed.text
+
+
+def test_the_folder_browser_lists_directories_and_marks_projects(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    client.get("/api/projects")
+    (tmp_path / "plain").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    listing = client.get("/api/fs/dirs", params={"path": str(tmp_path)}).json()
+    assert listing["path"] == str(tmp_path)
+    assert listing["parent"] == str(tmp_path.parent)
+    names = {entry["name"]: entry["is_project"] for entry in listing["dirs"]}
+    assert names["plain"] is False and names[project.name] is True
+    assert ".hidden" not in names and "file.txt" not in names
+    missing = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nope")})
+    assert missing.status_code == 422

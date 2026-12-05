@@ -928,3 +928,52 @@ export function useRenameExperiment() {
     },
   });
 }
+
+/** The project switcher (#415). */
+export interface RecentProject {
+  directory: string;
+  project_id: string;
+  name: string;
+  last_opened: string;
+  exists: boolean;
+  current: boolean;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string; is_project: boolean }[];
+}
+
+export function useRecentProjects(enabled: boolean) {
+  return useQuery({
+    queryKey: ["projects-recent"],
+    queryFn: () => api<RecentProject[]>("/projects/recent"),
+    enabled,
+  });
+}
+
+export function useFolder(path: string | undefined) {
+  return useQuery({
+    queryKey: ["fs-dirs", path ?? ""],
+    queryFn: () => api<FolderListing>(`/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  });
+}
+
+/** Create or open a project and make it the server's current one. Every
+ * cached answer was the old project's, so all of them are dropped and the
+ * screens refetch. */
+export function useSwitchProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ mode, path, name }: { mode: "new" | "open"; path: string; name?: string }) =>
+      api<Project>(mode === "new" ? "/projects" : "/projects/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mode === "new" ? { path, name } : { path }),
+      }),
+    onSuccess: () => {
+      void client.resetQueries();
+    },
+  });
+}

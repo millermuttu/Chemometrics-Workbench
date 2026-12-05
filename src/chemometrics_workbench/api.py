@@ -16,6 +16,8 @@ contract the frontend was built against is kept in `tests/fixtures/contract/`.
 - `GET  /api/results/{node_id}/export.json` and `/export.py` — the portable model
 - `POST /api/results/{node_id}/save` — save the fitted node as a model
 - `GET  /api/models`, `GET /api/models/{model_id}` — what this project holds
+- `GET /api/projects/recent`, `POST /api/projects`, `POST /api/projects/open`,
+  `GET /api/fs/dirs` — switch projects in place (#415)
 - `PATCH /api/experiments/{id}` (rename), `DELETE /api/experiments/{id}`,
   `DELETE /api/models/{id}`, `DELETE /api/datasets/{id}/versions/{version_id}` (#414)
 - `GET  /api/schema/steps`, `POST /api/steps/validate`
@@ -25,9 +27,9 @@ asked for `pipelines/current` and `experiments/current` since its first commit.
 
 ## The open project
 
-There is no project browser yet, so the server opens exactly one:
-`CHEMOMETRICS_PROJECT` if it is set, else `<config dir>/projects/default`,
-created on first use. Its index is `project.db` inside the directory.
+The server starts on `CHEMOMETRICS_PROJECT` if it is set, else
+`<config dir>/projects/default`, created on first use, and the project menu
+switches it to another in place (#415). Its index is `project.db` inside the directory.
 
 ## Uploads
 
@@ -118,6 +120,7 @@ from chemometrics_workbench.project import (
     derive_roles,
     derive_version,
     is_project,
+    known_projects,
     open_project,
     read_array,
     read_datasets,
@@ -191,15 +194,28 @@ _LAYOUT_STEP_Y = 130
 #: Serialises the check-then-create in `open_project_directory`; see there.
 _CREATE_LOCK = threading.Lock()
 
+#: The project switched to in place (#415), beside the start-up setting it
+#: replaced. Held with that setting so a different `CHEMOMETRICS_PROJECT` -
+#: a new test, a relaunch - starts from its own project rather than this one.
+_switched: tuple[str | None, Path] | None = None
+
+
+def _configured() -> tuple[str | None, Path]:
+    configured = os.environ.get("CHEMOMETRICS_PROJECT")
+    return configured, Path(configured) if configured else config_dir() / "projects" / "default"
+
 
 def open_project_directory() -> Path:
-    """The one project this server has open, created on first use.
+    """The project this server has open: the one switched to, else the
+    start-up one, created on first use.
 
     Returning a path rather than a `Project` because most callers want to read
     or write inside the directory, and the record is one `open_project` away.
+    Every route asks this per request, so a switch is seen by the next one.
     """
-    configured = os.environ.get("CHEMOMETRICS_PROJECT")
-    directory = Path(configured) if configured else config_dir() / "projects" / "default"
+    setting, directory = _configured()
+    if _switched is not None and _switched[0] == setting:
+        return _switched[1]
     # Check-then-act, under a lock. A page load asks six questions at once and
     # every one of them opens the project, so on a directory that is not a
     # project yet every one of them tries to create it. `create_project` makes
@@ -265,6 +281,119 @@ def _project_json(project: Project) -> Any:
 def list_projects() -> Any:
     _, project = _project()
     return [_project_json(project)]
+
+
+# --- Switching projects in place (#415) ------------------------------------
+
+
+class NewProject(BaseModel):
+    path: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class OpenProject(BaseModel):
+    path: str = Field(min_length=1)
+
+
+def _folder(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise _fail(422, "invalid_path", f"{raw} is not an absolute path. Give the whole path.")
+    return path
+
+
+def _switch_to(directory: Path, make: Any) -> Any:
+    """Make `directory` the open project, through `make` (create or open).
+
+    Refused while any run is unfinished: its worker writes into the project it
+    started in, and the screen would then show another project's progress.
+    """
+    global _switched
+    job = JOBS.unfinished()
+    if job is not None:
+        raise _fail(
+            409,
+            "job_running",
+            f"a run is in progress (job {job.job_id}). Wait for it or cancel it, then switch.",
+            job_id=job.job_id,
+        )
+    with _CREATE_LOCK:
+        try:
+            project = make(directory)
+        except ProjectError as error:
+            raise _fail(409, "project_refused", str(error), path=str(directory)) from error
+        _switched = (_configured()[0], directory)
+    _robust_distances.cache_clear()
+    return _project_json(project)
+
+
+@router.get("/projects/recent")
+def recent_projects() -> Any:
+    """Projects this user has created or opened, newest first, marked if gone."""
+    current = str(open_project_directory().resolve())
+    return [
+        {
+            **entry,
+            "exists": is_project(entry["directory"]),
+            "current": entry.get("directory") == current,
+        }
+        for entry in known_projects()
+        if entry.get("directory")
+    ]
+
+
+@router.post("/projects", status_code=201)
+def new_project(body: NewProject) -> Any:
+    """A new project in the folder given, which must be empty or not yet exist."""
+    name = body.name.strip()
+    return _switch_to(_folder(body.path), lambda path: create_project(path, name=name))
+
+
+@router.post("/projects/open")
+def open_existing(body: OpenProject) -> Any:
+    """An existing project, by its folder."""
+    directory = _folder(body.path)
+    if not is_project(directory):
+        raise _fail(
+            422,
+            "not_a_project",
+            f"{directory} is not a project: it has no project.db. "
+            "Choose the folder a project was created in, or create a new one.",
+            path=str(directory),
+        )
+    return _switch_to(directory, open_project)
+
+
+@router.get("/fs/dirs")
+def list_dirs(path: str | None = None) -> Any:
+    """Subdirectories of `path` (home by default), for the in-app folder browser.
+
+    Names only, and only directories: a browser cannot hand the server a
+    native folder picker's choice, and this is the least that replaces one.
+    Hidden directories are left out.
+    """
+    directory = Path(path).expanduser() if path else Path.home()
+    if not directory.is_absolute() or not directory.is_dir():
+        raise _fail(422, "invalid_path", f"{directory} is not a folder.", path=str(directory))
+    try:
+        children = sorted(
+            (
+                child
+                for child in directory.iterdir()
+                if child.is_dir() and not child.name.startswith(".")
+            ),
+            key=lambda child: child.name.lower(),
+        )
+    except OSError as error:
+        raise _fail(422, "invalid_path", f"cannot list {directory}: {error.strerror}") from error
+    return {
+        "path": str(directory),
+        "parent": str(directory.parent) if directory.parent != directory else None,
+        "dirs": [
+            {"name": child.name, "path": str(child), "is_project": is_project(child)}
+            for child in children
+        ],
+    }
 
 
 @router.get("/projects/{project_id}")

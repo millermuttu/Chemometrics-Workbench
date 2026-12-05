@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { spectraCsv } from "./spectra-file";
@@ -731,4 +735,55 @@ test("a run is renamed, and a run and a model are deleted through the confirmati
   await dialog.getByRole("button", { name: "Delete", exact: true }).click();
   await expect(dialog.getByRole("alert")).toContainText("the pipeline's Source reads it");
   await dialog.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("a second project is created, imported into, and the first switched back to", async ({
+  page,
+}) => {
+  // #415, through the project menu and the in-app folder dialog. The folder
+  // is a fresh temporary one, typed in full as a user without a browser to
+  // hand would; the browser's own listing is the API test's.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const first = (await (await page.request.get("/api/projects", { headers: auth })).json())[0];
+  const folder = await mkdtemp(path.join(tmpdir(), "cw-second-"));
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  try {
+    await expect(outline.getByRole("button", { name: /^spectra/ }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: `Project: ${first.name}` }).click();
+    await page.getByRole("menuitem", { name: "New project…" }).click();
+    const dialog = page.getByRole("dialog", { name: "New project" });
+    await dialog.getByLabel("Folder", { exact: true }).fill(folder);
+    await dialog.getByLabel("Name").fill("second study");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Project: second study" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
+    // The first project's tabs did not come along.
+    await expect(page.getByRole("tab")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Import data" }).click();
+    await page.getByLabel("Choose file").setInputFiles({
+      name: "other.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(spectraCsv(20, 24)),
+    });
+    await page.getByRole("button", { name: "Import 20 × 24" }).click();
+    await expect(outline.getByRole("button", { name: /^other/ }).first()).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^spectra/ })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Project: second study" }).click();
+    // By folder: every e2e server shares one config home, so names repeat.
+    await page.getByRole("menuitem").filter({ hasText: first.directory }).click();
+    await expect(page.getByRole("button", { name: `Project: ${first.name}` })).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^spectra/ }).first()).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^other/ })).toHaveCount(0);
+  } finally {
+    await page.request.post("/api/projects/open", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { path: first.directory },
+    });
+    await rm(folder, { recursive: true, force: true });
+  }
 });

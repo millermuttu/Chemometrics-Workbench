@@ -32,6 +32,7 @@ import { CompareResults } from "@/screens/analysis/CompareResults";
 import { SpectraView } from "@/screens/SpectraView";
 import { ThemeName } from "@/plot/theme";
 import { Inspector } from "@/shell/Inspector";
+import { ProjectMenu } from "@/shell/ProjectMenu";
 import { Sidebar } from "@/shell/Sidebar";
 import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
@@ -290,20 +291,26 @@ export function Shell() {
   }, [state, tabsKey]);
   useEffect(() => {
     if (!tabsKey || restored.current === tabsKey) return;
-    if (!datasets.data || !pipeline.data || !experiments.data || !models.data) return;
+    // An empty project has no pipeline yet: its 404 is an answer, not a wait.
+    if (!datasets.data || !(pipeline.data || pipeline.isError) || !experiments.data || !models.data)
+      return;
     restored.current = tabsKey;
     const stored = readStored<TabState>(tabsKey);
-    if (!stored?.tabs) return;
+    // #415: another project's tabs never carry over to this one.
+    if (!stored?.tabs) {
+      dispatch({ type: "restore", state: emptyTabs });
+      return;
+    }
     dispatch({
       type: "restore",
       state: restorable(stored, {
-        nodes: new Set(pipeline.data.nodes.map((node) => node.id)),
+        nodes: new Set((pipeline.data?.nodes ?? []).map((node) => node.id)),
         versions: new Set(datasets.data.flatMap((entry) => entry.versions.map((v) => v.version_id))),
         runs: new Set(experiments.data.map((run) => run.experiment_id)),
         models: new Set(models.data.map((model) => model.model_id)),
       }),
     });
-  }, [tabsKey, datasets.data, pipeline.data, experiments.data, models.data]);
+  }, [tabsKey, datasets.data, pipeline.data, pipeline.isError, experiments.data, models.data]);
 
   const [dismissedFailure, setDismissedFailure] = useState(false);
   /** A save or a run the server refused. Its sentence is the message: without
@@ -486,9 +493,7 @@ export function Shell() {
       <div className="tbar">
         <div className="tb-l">
           <FlaskIcon />
-          <span className="proj">
-            {project?.name ?? (projects.isError ? "No project" : "Loading…")}
-          </span>
+          <ProjectMenu project={project} fallback={projects.isError ? "No project" : "Loading…"} />
           <span className="crumb mono">{project?.directory ?? ""}</span>
         </div>
         <div className="tb-r">
