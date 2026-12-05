@@ -21,6 +21,33 @@ test("the regions carry the artboard's measurements", async ({ page }) => {
   expect((await height(".status"))?.height).toBe(28);
 });
 
+/** #410: the handle resizes the wrapper; the panel inside must follow it, or
+ * widening leaves an empty band and narrowing clips the panel. */
+test("each panel fills its wrapper as its handle drags wider and narrower", async ({ page }) => {
+  await open(page);
+  const cases = [
+    { panel: ".side", grip: "Resize outline", step: 120 },
+    { panel: ".insp", grip: "Resize inspector", step: -120 },
+  ];
+  for (const { panel, grip, step } of cases) {
+    const handle = page.getByRole("separator", { name: grip });
+    for (const delta of [step, -2 * step]) {
+      const box = await handle.boundingBox();
+      if (!box) throw new Error(`no ${grip} handle`);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + delta, y, { steps: 5 });
+      await page.mouse.up();
+      const inner = await page.locator(panel).first().boundingBox();
+      const wrapper = await page.locator(panel).first().locator("xpath=../..").boundingBox();
+      expect(inner?.width).toBeCloseTo(wrapper?.width ?? -1, 0);
+      expect(inner?.x).toBeCloseTo(wrapper?.x ?? -1, 0);
+    }
+  }
+});
+
 test("the outline previews into one transient tab and pins on a double click", async ({ page }) => {
   await open(page);
   const outline = page.getByRole("complementary", { name: "Project outline" });

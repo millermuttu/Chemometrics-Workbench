@@ -20,9 +20,9 @@
 .btn{display:flex;align-items:center;gap:6px;height:26px;padding:0 10px;border:1px solid var(--rule);border-radius:3px;background:var(--surface);color:var(--ink);font-size:12px;font-weight:500}
 .btn-p{background:var(--accent);border-color:var(--accent);color:#fff}
 .body{flex:1;display:flex;min-height:0}
-.side{width:248px;flex:none;background:var(--panel);border-right:1px solid var(--rule);display:flex;flex-direction:column;overflow:hidden}
+.side{flex:1;min-width:0;background:var(--panel);border-right:1px solid var(--rule);display:flex;flex-direction:column;overflow:hidden}
 .doc{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--surface)}
-.insp{width:292px;flex:none;background:var(--panel);border-left:1px solid var(--rule);display:flex;flex-direction:column;overflow:hidden}
+.insp{flex:1;min-width:0;background:var(--panel);border-left:1px solid var(--rule);display:flex;flex-direction:column;overflow:hidden}
 .shead{display:flex;align-items:center;justify-content:space-between;height:26px;padding:0 10px;font-family:'IBM Plex Mono',monospace;font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--ink3);margin-top:6px}
 .srow{display:flex;align-items:center;gap:7px;height:24px;padding:0 10px 0 16px;font-size:12px;color:var(--ink2)}
 .srow.sel{background:var(--accentSoft);color:var(--accentInk);font-weight:500}
@@ -56,7 +56,7 @@ td.n{color:var(--ink)}
 
 /* Collapsed, a sidebar keeps only its icons. 44px is the row height plus the
  * padding the artboard's rows carry. */
-.side.rail,.insp.rail{width:44px}
+.side.rail,.insp.rail{width:44px;flex:none}
 .side.rail .srow{padding-left:0;justify-content:center}
 .side.rail .srow span,.side.rail .shead span{display:none}
 
