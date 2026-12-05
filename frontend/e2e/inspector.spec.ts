@@ -204,7 +204,10 @@ test("a split is edited like a step, and the edit reaches the pipeline", async (
   // and a PLS node's target could be set only by the menu that added them.
   const inspector = await selectNode(page, /K-fold 10/);
   await expect(inspector.getByLabel("N Splits")).toHaveValue("10");
-  await expect(inspector.getByLabel("Shuffle")).toHaveValue("true");
+  // #440: a yes or no is a checkbox, labelled in sentence case.
+  const shuffle = inspector.getByRole("checkbox", { name: "Shuffle" });
+  await expect(shuffle).toBeChecked();
+  await expect(inspector.getByText("N splits", { exact: true })).toBeVisible();
 
   await inspector.getByLabel("N Splits").fill("5");
   await inspector.getByRole("button", { name: "Apply and re-run" }).click();

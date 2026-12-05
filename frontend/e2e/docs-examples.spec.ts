@@ -67,7 +67,7 @@ test("the two worked examples, step by step", async ({ page }) => {
   await expect(node(page, "PLS 5 LV")).toHaveCount(1);
 
   await outline(page).getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
-  await apply(page, { Target: "fat", "N Components": "10" });
+  await apply(page, { Target: "fat", "N components": "10" });
   const header = page.getByTestId("analysis-header");
   await expect(header).toContainText("PLS on fat 10 components", { timeout: 120_000 });
 
@@ -122,7 +122,7 @@ test("the two worked examples, step by step", async ({ page }) => {
 
   // Step 5: a wider derivative window, and the two runs compared.
   await outline(page).getByRole("button", { name: /^SG d1 w11/ }).first().dblclick();
-  await apply(page, { "Window Length": "15" });
+  await apply(page, { "Window length": "15" });
   await expect(outline(page).getByRole("button", { name: /^SG d1 w15/ })).toHaveCount(1, {
     timeout: 120_000,
   });

@@ -54,6 +54,7 @@ import {
   type PlotTheme,
 } from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
+import { axisTitle, formatNumber } from "@/format";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
 import { CannotLoad } from "@/states/CannotLoad";
@@ -181,7 +182,7 @@ function Loadings({ pca }: { pca: PcaPayload }) {
     (theme) => ({
       data: loadingsTraces(pca, components, theme),
       layout: {
-        xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+        xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
         yaxis: axisLayout(theme, "Loading"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
         // #436: more than one line says which is which.
@@ -259,7 +260,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
         ],
         layout: {
           shapes: figure.shapes,
-          xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+          xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
           yaxis: { ...axisLayout(theme, "VIP"), rangemode: "tozero" },
           margin: { l: 48, r: 12, t: 8, b: 38 },
         },
@@ -291,7 +292,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
         layout: {
           xaxis: axisLayout(
             theme,
-            folded?.axis ? `${folded.axis.kind} (${folded.axis.unit ?? ""})` : "",
+            axisTitle(folded?.axis),
           ),
           yaxis: axisLayout(theme, "Coefficient"),
           margin: { l: 48, r: 12, t: 8, b: 38 },
@@ -434,7 +435,7 @@ function SelectVariables({
   const [error, setError] = useState<string | null>(null);
   const host = usePlot(
     (theme) => {
-      const label = `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`;
+      const label = axisTitle(pca.loadings.axis);
       const margin = { l: 48, r: 12, t: 8, b: 38 };
       if (basis === "cars" && carsQuery.data) {
         return {
@@ -737,7 +738,7 @@ function Contributions({ pca, sample }: { pca: PcaPayload; sample: number | null
     (theme) => ({
       data: payload ? [contributionTrace(payload, which, theme)] : [],
       layout: {
-        xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+        xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
         yaxis: axisLayout(theme, which === "spe" ? "e²" : "T² contribution"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
       },
@@ -794,7 +795,7 @@ function Contributions({ pca, sample }: { pca: PcaPayload; sample: number | null
  * and Q² really are missing above a split and SEC really is missing when
  * `n - A - 1 <= 0`, so printing 0.0000 would assert something false. */
 function metric(value: number | undefined, digits = 4) {
-  return value === undefined ? "—" : value.toFixed(digits);
+  return value === undefined ? "—" : formatNumber(value, digits);
 }
 
 /** One row of the panel grid. It keeps a plot's height once the grid has
@@ -1240,9 +1241,11 @@ function PermutationTest({ pca }: { pca: PcaPayload }) {
         className="mono"
         style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 10 }}
       >
+        <label htmlFor="permutation-count">Permutations</label>
         <input
-          aria-label="Permutations"
+          id="permutation-count"
           value={count}
+          inputMode="numeric"
           onChange={(event) => setCount(event.target.value)}
           style={{ width: 48 }}
         />
@@ -1262,7 +1265,18 @@ function PermutationTest({ pca }: { pca: PcaPayload }) {
           {failed ?? start.error?.message}
         </p>
       ) : null}
-      <div ref={host} data-testid="permutation-plot" style={{ flex: 1, minHeight: 0 }} />
+      {/* #440: no empty axes before it has run; the plot keeps its node so
+          it draws in place once there is a result. */}
+      {result.data ? null : (
+        <div className="empty" data-testid="permutation-empty" style={{ padding: 12 }}>
+          Not run yet. It refits the model on shuffled responses, so it takes a while.
+        </div>
+      )}
+      <div
+        ref={host}
+        data-testid="permutation-plot"
+        style={{ flex: 1, minHeight: 0, display: result.data ? undefined : "none" }}
+      />
     </Panel>
   );
 }

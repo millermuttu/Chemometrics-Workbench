@@ -7,6 +7,7 @@ import { Provenance } from "@/inspector/Provenance";
 import { specFor, type StepSpec } from "@/inspector/schema";
 import { stratifiableColumns, classColumns } from "@/shell/classColumns";
 import type { Tab } from "@/shell/tabs";
+import { formatNumber } from "@/format";
 
 /** The right sidebar, and the only place a parameter is edited.
  *
@@ -241,7 +242,7 @@ export function Inspector({
             Metrics
           </div>
           {Object.entries(metrics).map(([label, value]) => (
-            <Kv key={label} label={label} value={value === null ? "—" : value.toFixed(4)} />
+            <Kv key={label} label={label} value={value === null ? "—" : formatNumber(value)} />
           ))}
         </div>
       ) : null}
