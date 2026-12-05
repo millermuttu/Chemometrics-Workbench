@@ -254,11 +254,20 @@ class SavitzkyGolay(Frozen):
     @model_validator(mode="after")
     def _valid_window(self) -> Self:
         if self.window_length % 2 == 0:
-            raise ValueError("window_length must be odd")
+            raise ValueError(
+                f"window_length must be odd, and {self.window_length} is even: "
+                f"use {self.window_length - 1} or {self.window_length + 1}."
+            )
         if self.polyorder >= self.window_length:
-            raise ValueError("polyorder must be less than window_length")
+            raise ValueError(
+                f"polyorder must be less than window_length, and {self.polyorder} is not below "
+                f"{self.window_length}: lower polyorder, or widen the window."
+            )
         if self.deriv > self.polyorder:
-            raise ValueError("deriv cannot exceed polyorder")
+            raise ValueError(
+                f"deriv cannot exceed polyorder: derivative {self.deriv} needs polyorder "
+                f"{self.deriv} or more, and it is {self.polyorder}."
+            )
         return self
 
 
@@ -270,7 +279,10 @@ class _OddWindow(Frozen):
     @model_validator(mode="after")
     def _odd(self) -> Self:
         if self.window_length % 2 == 0:
-            raise ValueError("window_length must be odd")
+            raise ValueError(
+                f"window_length must be odd, and {self.window_length} is even: "
+                f"use {self.window_length - 1} or {self.window_length + 1}."
+            )
         return self
 
 
@@ -331,7 +343,10 @@ class RangeSelect(Frozen):
     @model_validator(mode="after")
     def _ordered(self) -> Self:
         if self.start >= self.end:
-            raise ValueError("start must be less than end")
+            raise ValueError(
+                f"start must be less than end, and {self.start:g} is not below {self.end:g}: "
+                "swap them, or widen the range."
+            )
         return self
 
 
@@ -362,7 +377,9 @@ class SelectVariables(Frozen):
     @model_validator(mode="after")
     def _canonical(self) -> Self:
         if min(self.indices) < 0:
-            raise ValueError("variable positions are counted from 0")
+            raise ValueError(
+                f"variable positions are counted from 0, so {min(self.indices)} is not one."
+            )
         canonical = sorted(set(self.indices))
         if canonical != self.indices:
             object.__setattr__(self, "indices", canonical)
@@ -724,7 +741,11 @@ class Pipeline(Frozen):
     def _valid_dag(self) -> Self:
         ids = [n.id for n in self.nodes]
         if len(ids) != len(set(ids)):
-            raise ValueError("node ids must be unique")
+            repeated = sorted({nid for nid in ids if ids.count(nid) > 1})
+            raise ValueError(
+                f"node ids must be unique, and {', '.join(map(repr, repeated))} "
+                "appears more than once: rename or remove the copy."
+            )
         known = set(ids)
         for node in self.nodes:
             for parent in node.inputs:

@@ -480,9 +480,9 @@
         "docs/phase-8/error-messages.md lists each rewritten message, before and after",
         "uv run pytest - a test raises each rewritten message through its real path and asserts the named thing appears"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-06, feature/420_error-messages. uv run pytest 1078 passed; ruff check, ruff format --check, mypy clean. New tests in tests/test_api.py raise each rewritten message through its real path - POST /api/steps/validate (even Savitzky-Golay and moving-average windows, polyorder, deriv, range start/end, a negative variable position), PUT /api/pipelines/current (a repeated node id, a source naming a version the project lacks), GET /api/results/<unrun>/coefficients, an empty exclusion and an unchanged role map - and assert the named value and the remedy appear; test_server.py's validate test quotes the new window sentence. With src/ stashed all ten fail. frontend: pnpm lint clean; inspector.spec.ts (which reads the model's even-window sentence in the inspector) 11 passed.",
+      "notes": "docs/phase-8/error-messages.md records what was read (452 raise sites plus the frontend's fallbacks), what already met DESIGN_BRIEF §8, the eleven rewritten messages with before and after, and the two left alone: 'pipeline needs at least one source node' is unreachable (every other node needs an input and an empty pipeline is refused for its length), and the frontend's fallback sentences show only for a thrown non-Error."
     },
     {
       "id": "accessibility",

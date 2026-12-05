@@ -393,7 +393,7 @@ def test_a_step_is_validated_against_the_model_that_will_enforce_it(client: Test
         "/api/steps/validate", json={**good, "window_length": 10}, headers=AUTH
     ).json()
     assert even["valid"] is False
-    assert even["errors"][0]["message"] == "window_length must be odd"
+    assert even["errors"][0]["message"] == "window_length must be odd, and 10 is even: use 9 or 11."
 
 
 # --------------------------------------------------------------------------
