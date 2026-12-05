@@ -10,6 +10,8 @@ import {
   useJob,
   usePipeline,
   usePipelineState,
+  useExperiments,
+  useModels,
   useProjects,
   useResults,
   SAVE_PIPELINE,
@@ -34,7 +36,7 @@ import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
 import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
 import { nodeMetrics } from "@/shell/nodeMetrics";
-import { emptyTabs, tabsReducer, type Tab } from "@/shell/tabs";
+import { emptyTabs, restorable, tabsReducer, type Tab, type TabState } from "@/shell/tabs";
 import { classColumns as classColumnsOf } from "@/shell/classColumns";
 
 /** The frame every screen opens inside. The measurements are the artboard's -
@@ -42,10 +44,64 @@ import { classColumns as classColumnsOf } from "@/shell/classColumns";
 
 type Theme = "t-light" | "t-dark";
 
+/** Where #413 keeps the layout. One key per project, so two projects keep
+ * their own tabs; the theme is the user's, not a project's. */
+const THEME_KEY = "cw:theme";
+
+function readStored<T>(key: string | undefined): T | undefined {
+  if (!key) return undefined;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? undefined : (JSON.parse(raw) as T);
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStored(key: string | undefined, value: unknown) {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // A full or disabled store loses the layout, not the session.
+  }
+}
+
+/** State kept under `key`, read again when the key changes (the project id
+ * arrives after the first render). Held with its key, so a value is never
+ * written under a key it was not read from. */
+function useStored<T>(key: string | undefined, fallback: T, clean: (value: T) => T = (v) => v) {
+  const [held, setHeld] = useState(() => ({ key, value: clean(readStored<T>(key) ?? fallback) }));
+  let current = held;
+  if (held.key !== key) {
+    current = { key, value: clean(readStored<T>(key) ?? fallback) };
+    setHeld(current);
+  }
+  useEffect(() => writeStored(held.key, held.value), [held]);
+  const set = useCallback((value: T) => setHeld((h) => ({ ...h, value })), []);
+  return [current.value, set] as const;
+}
+
+function initialTheme(): Theme {
+  const picked = readStored<Theme>(THEME_KEY);
+  if (picked === "t-light" || picked === "t-dark") return picked;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "t-dark" : "t-light";
+}
+
 /** A region the user can drag wider or collapse. The handle straddles the rule
  * so the pointer target is bigger than the line it moves. */
-function useResizable(initial: number, min: number, max: number, side: "left" | "right") {
-  const [width, setWidth] = useState(initial);
+function useResizable(
+  key: string | undefined,
+  initial: number,
+  min: number,
+  max: number,
+  side: "left" | "right",
+) {
+  const clamp = useCallback(
+    (value: number) => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : initial),
+    [initial, min, max],
+  );
+  const [width, setWidth] = useStored(key, initial, clamp);
   const dragging = useRef(false);
 
   const onPointerDown = useCallback(
@@ -67,7 +123,7 @@ function useResizable(initial: number, min: number, max: number, side: "left" | 
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     },
-    [width, min, max, side],
+    [width, min, max, side, setWidth],
   );
 
   return { width, onPointerDown };
@@ -184,19 +240,54 @@ function Pane({
 }
 
 export function Shell() {
-  const [theme, setTheme] = useState<Theme>("t-light");
+  const [theme, setThemeState] = useState<Theme>(initialTheme);
+  // Stored only once picked: until then the system's preference decides.
+  const setTheme = (next: Theme) => {
+    setThemeState(next);
+    writeStored(THEME_KEY, next);
+  };
   const [state, dispatch] = useReducer(tabsReducer, emptyTabs);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
-  const sidebar = useResizable(248, 180, 420, "left");
-  const inspector = useResizable(292, 220, 460, "right");
 
   const queryClient = useQueryClient();
   const projects = useProjects();
   const project = projects.data?.[0];
+  const prefix = project ? `cw:${project.project_id}:` : undefined;
+  const at = (name: string) => (prefix ? prefix + name : undefined);
+  const [sidebarCollapsed, setSidebarCollapsed] = useStored(at("sidebar-collapsed"), false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useStored(at("inspector-collapsed"), false);
+  const sidebar = useResizable(at("sidebar-width"), 248, 180, 420, "left");
+  const inspector = useResizable(at("inspector-width"), 292, 220, 460, "right");
   const datasets = useDatasets(project?.project_id);
   const pipeline = usePipeline();
   const pipelineState = usePipelineState();
+  const experiments = useExperiments();
+  const models = useModels();
+
+  // #413: the open tabs, per project. Written only once this project's have
+  // been read back, so the empty start never overwrites them; read back only
+  // once everything a tab can point at has loaded, so a tab for something
+  // since deleted is dropped rather than reopened onto "not found".
+  const tabsKey = at("tabs");
+  const restored = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (tabsKey && restored.current === tabsKey) writeStored(tabsKey, state);
+  }, [state, tabsKey]);
+  useEffect(() => {
+    if (!tabsKey || restored.current === tabsKey) return;
+    if (!datasets.data || !pipeline.data || !experiments.data || !models.data) return;
+    restored.current = tabsKey;
+    const stored = readStored<TabState>(tabsKey);
+    if (!stored?.tabs) return;
+    dispatch({
+      type: "restore",
+      state: restorable(stored, {
+        nodes: new Set(pipeline.data.nodes.map((node) => node.id)),
+        versions: new Set(datasets.data.flatMap((entry) => entry.versions.map((v) => v.version_id))),
+        runs: new Set(experiments.data.map((run) => run.experiment_id)),
+        models: new Set(models.data.map((model) => model.model_id)),
+      }),
+    });
+  }, [tabsKey, datasets.data, pipeline.data, experiments.data, models.data]);
 
   const [dismissedFailure, setDismissedFailure] = useState(false);
   /** A save or a run the server refused. Its sentence is the message: without

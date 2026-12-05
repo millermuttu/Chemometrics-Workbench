@@ -2,7 +2,7 @@
  * fifteen preprocessing variants leaves one tab behind, not fifteen. */
 import { describe, expect, it } from "vitest";
 
-import { emptyTabs, tabsReducer, type TabState } from "@/shell/tabs";
+import { emptyTabs, restorable, tabsReducer, type TabState } from "@/shell/tabs";
 
 const preview = (id: string): Parameters<typeof tabsReducer>[1] => ({
   type: "open",
@@ -77,4 +77,46 @@ describe("closing", () => {
 it("reorders by moving one tab to another index", () => {
   const state = run([pinned("a"), pinned("b"), pinned("c"), { type: "move", from: 2, to: 0 }]);
   expect(state.tabs.map((tab) => tab.id)).toEqual(["c", "a", "b"]);
+});
+
+describe("restoring after a reload (#413)", () => {
+  const tab = (id: string, kind: TabState["tabs"][number]["kind"]) => ({ id, kind, title: id, transient: false });
+  const known = {
+    nodes: new Set(["source", "pca", "pls"]),
+    versions: new Set(["v1"]),
+    runs: new Set(["r1", "r2"]),
+    models: new Set(["m1"]),
+  };
+
+  it("keeps what still exists and drops what does not, silently", () => {
+    const stored: TabState = {
+      tabs: [
+        tab("pipeline", "pipeline"),
+        tab("pca", "results"),
+        tab("gone", "results"),
+        tab("pca|pls", "compare"),
+        tab("pca|gone", "compare"),
+        tab("v1", "dataset"),
+        tab("v0", "dataset"),
+        tab("r1|r2", "lineage"),
+        tab("r9", "experiment"),
+        tab("m1", "model"),
+        tab("import", "import"),
+      ],
+      activeId: "pca",
+      splitId: "m1",
+    };
+    const restored = restorable(stored, known);
+    expect(restored.tabs.map((t) => t.id)).toEqual(["pipeline", "pca", "pca|pls", "v1", "r1|r2", "m1"]);
+    expect(restored.activeId).toBe("pca");
+    expect(restored.splitId).toBe("m1");
+  });
+
+  it("moves focus to the first kept tab when the active one has gone", () => {
+    const restored = restorable(
+      { tabs: [tab("gone", "results"), tab("pls", "results")], activeId: "gone", splitId: "gone" },
+      known,
+    );
+    expect(restored).toEqual({ tabs: [tab("pls", "results")], activeId: "pls", splitId: null });
+  });
 });
