@@ -1458,7 +1458,7 @@ def _current_pipeline(directory: Path) -> Pipeline:
         raise _fail(
             404,
             "not_found",
-            "this project has no pipeline yet. Import a dataset and one is started for it.",
+            "This project has no pipeline yet. Import a dataset, and one is started for it.",
         )
     return pipeline
 

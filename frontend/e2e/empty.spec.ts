@@ -30,6 +30,11 @@ test("an empty project offers the one action that matters", async ({ page }) => 
   await page.goto("/?token=e2e-token");
   await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
 
+  // #432: nothing to run, so Run cannot be pressed, and the tooltip says why.
+  const run = page.getByRole("button", { name: "Run pipeline" });
+  await expect(run).toBeDisabled();
+  await expect(run).toHaveAttribute("title", "Nothing to run yet: import a dataset first.");
+
   await page.getByRole("button", { name: "Import data" }).click();
   await expect(page.getByRole("heading", { name: "Import data" })).toBeVisible();
   await expect(page.getByRole("tab", { name: /Import/ })).toBeVisible();
@@ -124,6 +129,13 @@ test("confirming the preview opens the dataset, and nothing is committed before"
   // project is no longer empty and the canvas has somewhere to start.
   await page.getByRole("button", { name: "Pipeline", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
+
+  // #432: no banner left from before the import, and Run can start - a
+  // source alone draws its spectra.
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const run = page.getByRole("button", { name: "Run pipeline" });
+  await expect(run).toBeEnabled();
+  await expect(run).not.toHaveAttribute("title");
 });
 
 /** #175. A step added from the drop menu had its position only in the tab:
