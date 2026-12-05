@@ -207,6 +207,11 @@ class Jobs:
                     return job if job.status is JobStatus.FAILED else None
         return None
 
+    def unfinished(self) -> Job | None:
+        """Any job not yet finished, whichever run it is for (#415)."""
+        with self._lock:
+            return next((job for job in self._jobs.values() if not job.status.finished), None)
+
     def running_for(self, experiment_id: str) -> Job | None:
         """The unfinished job for one experiment, if there is one.
 

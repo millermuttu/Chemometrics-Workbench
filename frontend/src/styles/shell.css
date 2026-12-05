@@ -112,3 +112,15 @@ td.n{color:var(--ink)}
 .dialog .dialog-error{color:var(--fail)}
 .dialog-actions{display:flex;justify-content:flex-end;gap:8px}
 .btn.danger{background:var(--fail);border-color:var(--fail);color:#fff}
+/* #415: the project menu and its folder browser. */
+.proj-btn{display:flex;align-items:center;gap:5px;height:26px;padding:0 6px;border:none;border-radius:3px;background:none;color:var(--ink);font-family:inherit;cursor:pointer}
+.proj-btn:hover{background:var(--rule2)}
+.pmenu{left:0;right:auto;width:320px}
+.pmenu button:disabled{opacity:.5;cursor:default}
+.pmenu .sdim{margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:170px}
+.fbrowse{height:200px;overflow:auto;margin-bottom:10px;border:1px solid var(--rule);border-radius:3px}
+.fbrowse .fpath{position:sticky;top:0;padding:5px 8px;background:var(--bg,var(--surface));border-bottom:1px solid var(--rule);font-size:11px;color:var(--ink3)}
+.fbrowse button{display:flex;align-items:center;justify-content:space-between;width:100%;height:24px;padding:0 8px;border:none;background:none;color:var(--ink2);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.fbrowse button:hover{background:var(--rule2)}
+.fbrowse button.sel{background:var(--accentSoft);color:var(--accentInk)}
+.dialog input{height:26px;padding:0 7px;border:1px solid var(--rule);border-radius:3px;background:var(--surface);color:var(--ink);font-size:12px}

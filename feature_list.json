@@ -181,9 +181,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test creates a second project, imports into it, switches back and finds the first project's datasets"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "passing",
+      "evidence": "2026-12-05, feature/415_project-switcher. uv run pytest: 1064 passed; ruff check, ruff format --check, mypy clean. New in tests/test_api.py: 'a new project is created, switched to and the first reopened' (POST /projects 201, every route then reads the new empty project, /projects/recent lists it first and current, POST /projects/open returns to the first and its datasets); 'a switch is refused onto a folder that is not one or is not empty' (409 not empty, 422 not_a_project naming project.db, 422 invalid_path for a relative path, nothing moved); 'a switch is refused while a run is in progress' (409 job_running naming the job held open through JOBS.submit, allowed once it finishes); 'the folder browser lists directories and marks projects' (/fs/dirs: directories only, hidden left out, projects marked, 422 for a missing folder). In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 189 passed; pnpm build built; pnpm exec playwright test 119 passed (5.6m), including walkthrough.spec.ts 'a second project is created, imported into, and the first switched back to': New project… through the folder dialog, the empty-project screen with no carried-over tabs, an import, the menu's recent entry back, and the first project's datasets without the second's. One earlier full run had a single failure in pipeline.spec.ts 'a node that has been run is complete' that passed on rerun and in the next full run; pipeline.spec.ts --repeat-each 3 fails the same two tests on dev as on this branch (its tests are not repeat-safe).",
+      "notes": "The switched-to project is held in api.py beside the CHEMOMETRICS_PROJECT it replaced, so a different start-up setting starts from its own project. The recent list is project.py's existing config-dir registry. A switch resets every query on the client; the tabs restore from that project's remembered layout or start empty. All e2e servers share one config home, so the recent list repeats names there; the e2e picks its entry by folder."
     },
     {
       "id": "stale-labels",
