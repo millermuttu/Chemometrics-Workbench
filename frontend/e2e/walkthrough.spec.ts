@@ -615,3 +615,42 @@ test("a column's role is changed in the dataset view, and the step menu follows"
   await expect(option("Regression", "PLS 5 LV")).toBeEnabled();
   await expect(page.getByText("No target column. Mark one in Dataset view.")).toHaveCount(0);
 });
+
+test("the source is pointed at a second dataset, and the run reads it", async ({ page }) => {
+  // #429. A second import leaves the pipeline where it was; the Source node's
+  // inspector moves it, and every step below runs on the new data.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  try {
+    await page.getByRole("button", { name: "Import…" }).click();
+    await page.getByLabel("Choose file").setInputFiles({
+      name: "second.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(spectraCsv(40, 24)),
+    });
+    await page.getByRole("button", { name: "Import 40 × 24" }).click();
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await expect(outline.getByRole("button", { name: /^second/ }).first()).toBeVisible();
+    // Still on the first dataset, and the outline says which.
+    await expect(outline.getByRole("button", { name: /^Source · spectra v\d+/ })).toBeVisible();
+
+    await outline.getByRole("button", { name: /^Source/ }).click();
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    const picker = inspector.getByLabel("Dataset");
+    const second = await picker.locator("option", { hasText: "second · v1 · 40 × 24" }).getAttribute("value");
+    await picker.selectOption(second!);
+    await expect(outline.getByRole("button", { name: "Source · second v1" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Run pipeline" }).click();
+    await expect(page.locator(".status")).toContainText("Done", { timeout: 120_000 });
+    await outline.getByRole("button", { name: /Ridge α1 · moisture/ }).dblclick();
+    await expect(page.getByTestId("analysis-header")).toContainText("Ridge on moisture 40 × 24");
+  } finally {
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
+});

@@ -1413,11 +1413,58 @@ def put_pipeline(pipeline_id: str, body: PipelineWrite) -> Any:
             "the pipeline's source node names a dataset version this project does not hold.",
         )
 
+    # #429: a source moved onto another version keeps every step below it, so
+    # a step naming a column the new version lacks would fail only at run
+    # time. Refused here, naming the column and the step. Only on a move: a
+    # pipeline already on its version is the executor's to judge.
+    version = _current_version(directory, updated)
+    if version is not None and version != _current_version(directory, existing):
+        missing = _missing_columns(updated, version)
+        if missing:
+            node_id, column = missing[0]
+            raise _fail(
+                422,
+                "invalid_pipeline",
+                f"version {version.version} has no column {column!r}, which step "
+                f"{node_id!r} uses. Choose a version that has it, or change the step first.",
+                node=node_id,
+                column=column,
+            )
+
     try:
         write_pipeline(directory, updated)
     except ProjectError as error:
         raise _fail(500, "project_unavailable", str(error)) from error
     return json.loads(updated.model_dump_json())
+
+
+_COLUMN_FIELDS = ("target", "class_column", "stratify_by", "group_by")
+
+
+def _missing_columns(pipeline: Pipeline, version: DatasetVersion) -> list[tuple[str, str]]:
+    """(node, column) for each column a step names that `version` does not hold."""
+    held = set(version.targets) | set(version.metadata_columns)
+
+    def named(value: Any) -> list[str]:
+        if isinstance(value, dict):
+            return [
+                found
+                for key, inner in value.items()
+                for found in (
+                    [inner] if key in _COLUMN_FIELDS and isinstance(inner, str) else named(inner)
+                )
+            ]
+        if isinstance(value, list):
+            return [found for inner in value for found in named(inner)]
+        return []
+
+    return [
+        (node.id, column)
+        for node in pipeline.nodes
+        if not isinstance(node, SourceNode)
+        for column in named(node.model_dump(mode="json"))
+        if column not in held
+    ]
 
 
 class Position(BaseModel):

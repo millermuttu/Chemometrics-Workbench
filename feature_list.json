@@ -103,9 +103,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test imports a second dataset, points the Source at it, runs, and finds its dimensions in the results header"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "From the usability audit, docs/phase-8/usability-audit.md."
+      "status": "passing",
+      "evidence": "2026-12-05, feature/429_source-dataset. uv run pytest: 1056 passed; tests/test_api.py::test_the_source_moves_between_datasets_and_a_missing_column_is_refused_by_name moves the source from tecator_subset.csv to tecator_subset_eu.csv (200) and refuses spectra_whitespace.txt with 422 invalid_pipeline \"no column 'fat', which step 'pls' uses\"; with api.py stashed it fails (assert 200 == 422). ruff check, ruff format --check, mypy clean. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 187 passed; pnpm build built; pnpm exec playwright test e2e/walkthrough.spec.ts 13 passed, including 'the source is pointed at a second dataset, and the run reads it': imports second.csv (40 × 24), outline reads 'Source · spectra v…', the inspector's Dataset select moves it to 'Source · second v1', Run pipeline, Ridge header reads 'Ridge on moisture 40 × 24'.",
+      "notes": "From the usability audit, docs/phase-8/usability-audit.md. The refusal is checked only when the source moves to another version, on PUT /pipelines/current; columns checked are target, class_column, stratify_by and group_by anywhere in a step's spec. Downstream results go stale through the cache keys, as on any edit. Creating a new project in the UI stays #415."
     },
     {
       "id": "theme-icon",

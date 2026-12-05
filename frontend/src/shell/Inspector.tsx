@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import type { DatasetEntry, Pipeline, PipelineNode, PipelineState, Project } from "@/api/queries";
-import { sourceVersionOf, useStepSchema } from "@/api/queries";
+import { sourceVersionOf, useSavePipeline, useStepSchema } from "@/api/queries";
 import { ParameterForm } from "@/inspector/ParameterForm";
 import { Provenance } from "@/inspector/Provenance";
 import { specFor, type StepSpec } from "@/inspector/schema";
@@ -90,6 +90,7 @@ export function Inspector({
   const schema = useStepSchema();
   const node = pipeline?.nodes.find((candidate) => candidate.id === tab?.id);
   const [values, setValues] = useState<Record<string, string>>({});
+  const save = useSavePipeline();
 
   // A different node is a different form. Reset to what the pipeline says
   // rather than carrying the last node's numbers across.
@@ -177,6 +178,42 @@ export function Inspector({
             </div>
           ) : null}
         </>
+      ) : null}
+
+      {node?.type === "source" && pipeline ? (
+        // #429: which dataset version the recipe reads. Moving it keeps every
+        // step; the server refuses a version missing a column a step names.
+        <div style={{ padding: "8px 12px", borderBottom: "1px solid var(--rule)" }}>
+          <label className="ilabel" htmlFor="source-version" style={{ display: "block", paddingBottom: 4 }}>
+            Dataset
+          </label>
+          <select
+            id="source-version"
+            value={node.version_id}
+            disabled={save.isPending}
+            onChange={(event) =>
+              save.mutate(
+                pipeline.nodes.map((candidate) =>
+                  candidate.id === node.id ? { ...candidate, version_id: event.target.value } : candidate,
+                ),
+              )
+            }
+            style={{ width: "100%" }}
+          >
+            {datasets?.flatMap((entry) =>
+              entry.versions.map((v) => (
+                <option key={v.version_id} value={v.version_id}>
+                  {`${entry.dataset.name} · v${v.version} · ${v.n_samples} × ${v.n_variables}`}
+                </option>
+              )),
+            )}
+          </select>
+          {save.isError ? (
+            <div role="alert" style={{ color: "var(--fail)", fontSize: 11, paddingTop: 6 }}>
+              {save.error.message}
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       {spec ? (
