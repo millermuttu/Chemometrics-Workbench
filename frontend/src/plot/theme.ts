@@ -8,6 +8,8 @@
 
 import { createContext } from "react";
 
+import { axisTitle } from "../format";
+
 /** The shell's theme class, for plots to redraw on. `readTheme` reads the
  * colours from the DOM; this only says when they changed (#428). */
 export const ThemeName = createContext("t-light");
@@ -51,6 +53,19 @@ export function axisLayout(theme: PlotTheme, title: string) {
     linecolor: theme.grid,
     tickfont: { size: 10, color: theme.ink3, family: theme.mono },
     automargin: true,
+  };
+}
+
+/** A spectral x axis: titled from its kind and unit, and drawn high to low
+ * when it is a wavenumber, as IR software draws it (decision 0008, #468).
+ * Raman shift keeps its own convention, low to high. */
+export function spectralAxis(
+  theme: PlotTheme,
+  axis: { kind: string; unit?: string | null } | undefined,
+) {
+  return {
+    ...axisLayout(theme, axisTitle(axis)),
+    ...(axis?.kind === "wavenumber_cm-1" ? { autorange: "reversed" as const } : {}),
   };
 }
 

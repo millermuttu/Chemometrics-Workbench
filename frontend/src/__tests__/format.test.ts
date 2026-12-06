@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { axisTitle, formatNumber, sentenceLabel } from "@/format";
+import { spectralAxis, type PlotTheme } from "@/plot/theme";
 
 describe("formatNumber (#440)", () => {
   it("writes a whole number whole", () => {
@@ -29,5 +30,18 @@ describe("labels and axes (#440)", () => {
     expect(axisTitle({ kind: "wavelength_nm", unit: "nm" })).toBe("Wavelength (nm)");
     expect(axisTitle({ kind: "wavenumber_cm-1", unit: "cm-1" })).toBe("Wavenumber (cm-1)");
     expect(axisTitle({ kind: "index", unit: null })).toBe("Variable");
+  });
+});
+
+describe("spectralAxis (#468)", () => {
+  const theme = {} as PlotTheme;
+  it("draws a wavenumber axis high to low", () => {
+    expect(spectralAxis(theme, { kind: "wavenumber_cm-1", unit: "cm-1" }).autorange).toBe("reversed");
+  });
+  it("keeps wavelength, Raman shift and index low to high", () => {
+    for (const kind of ["wavelength_nm", "raman_shift_cm-1", "index"]) {
+      expect(spectralAxis(theme, { kind })).not.toHaveProperty("autorange");
+    }
+    expect(spectralAxis(theme, undefined)).not.toHaveProperty("autorange");
   });
 });

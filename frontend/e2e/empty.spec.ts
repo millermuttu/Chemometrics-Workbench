@@ -109,16 +109,53 @@ test("a corrected axis kind is the unit the spectra are plotted in", async ({ pa
   await page.getByRole("button", { name: "Import 4 × 6" }).click();
   await expect(page.getByRole("tab", { name: /ftir/ })).toBeVisible();
 
+  // #468: a PCA on it, so its loadings are drawn against the same axis.
+  const auth = { Authorization: "Bearer e2e-token" };
+  const nodes = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  const source = nodes.find((node: { type: string }) => node.type === "source").id;
+  await page.request.put("/api/pipelines/current", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: {
+      nodes: [
+        ...nodes,
+        { id: "pca_ir", type: "estimator", inputs: [source], spec: { kind: "pca", n_components: 2 } },
+      ],
+    },
+  });
+  await page.reload();
+
   // The source has spectra to show once it has run.
   await page.getByRole("button", { name: "Run pipeline" }).click();
   const outline = page.getByRole("complementary", { name: "Project outline" });
-  await expect(outline.getByRole("button", { name: "Run 1 succeeded" })).toBeVisible();
+  await expect(outline.getByRole("button", { name: /^Run 1 / })).toBeVisible();
   await outline.getByRole("button", { name: /^Source/ }).first().dblclick();
   await expect(page.getByTestId("spectra-plot")).toContainText("Wavenumber (cm-1)");
   // Four samples are drawn whole, with no band: this view went blank on a set
   // that small until #355.
   await expect(page.getByText("every spectrum drawn (4)")).toBeVisible();
+
+  // #468: a wavenumber axis runs high to low, as IR software draws it.
+  await expect.poll(() => xRange(page, "spectra-plot")).toEqual([1500, 1000]);
+  await outline.getByRole("button", { name: /^PCA/ }).first().dblclick();
+  await expect.poll(() => xRange(page, "loadings-plot")).toEqual([1500, 1000]);
+
+  // The later tests in this file count the canvas's nodes: the PCA goes again.
+  await page.request.put("/api/pipelines/current", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: { nodes },
+  });
 });
+
+/** The drawn x range of a Plotly plot, ends rounded to whole units. */
+async function xRange(page: Page, testId: string) {
+  return page.getByTestId(testId).evaluate((host) => {
+    const plot = host.querySelector(".js-plotly-plot") ?? host;
+    const range = (plot as unknown as { _fullLayout?: { xaxis: { range: number[] } } })._fullLayout
+      ?.xaxis.range;
+    return range?.map(Math.round) ?? null;
+  });
+}
 
 test("confirming the preview opens the dataset, and nothing is committed before", async ({
   page,

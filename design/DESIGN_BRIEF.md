@@ -168,6 +168,6 @@ No mobile or tablet layouts · no marketing or landing page · no onboarding tou
 2. ~~When two models are compared, is that a third tab or a split of two existing tabs?~~ **A tab of its own.** Picking two nodes opens an "A vs B" comparison tab, and two runs open a lineage tab. The split view still puts any two tabs side by side.
 3. ~~Does the canvas need groups or subgraphs once a project has forty nodes, or is pan/zoom plus the sidebar outline enough?~~ **Pan and zoom, Fit (F), the outline and keyboard Tab between nodes are enough.** The audit raised no finding on canvas size. Revisit if a real project shows otherwise.
 4. ~~Where do dataset *versions* appear — as nodes on the canvas, or only in the sidebar tree?~~ **In the outline only.** The canvas's source node names the version it runs on.
-5. *Added by the usability audit.* **Wavenumber axes (cm⁻¹) draw high to low by default**, as IR software does. Raman shift stays low to high, its own convention. To be built under #468.
+5. *Added by the usability audit.* **Wavenumber axes (cm⁻¹) draw high to low by default**, as IR software does. Raman shift stays low to high, its own convention. Built under #468.
 
 No question in this section is open.

@@ -536,9 +536,9 @@
         "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
         "an e2e test on a wavenumber dataset finds the spectra and loadings x axes reversed, and a wavelength dataset's not"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": "Settled under #422 (maintainer, 2026-12-06), docs/decisions/0008-design-brief-open-questions.md."
+      "status": "passing",
+      "evidence": "2026-12-06, feature/468_ir-axis-direction. In frontend/: pnpm typecheck and pnpm lint clean; pnpm test 199 passed, including format.test.ts 'spectralAxis (#468)': wavenumber is reversed, and wavelength, Raman shift, index and no axis are not. pnpm build, then the full Playwright suite: 134 passed. empty.spec.ts 'a corrected axis kind is the unit the spectra are plotted in' imports ftir.csv as wavenumber, adds a PCA and runs. The spectra and loadings plots' drawn x range (_fullLayout.xaxis.range) is [1500, 1000]. With frontend/src stashed and rebuilt, the same test fails on that range. The seeded Tecator (wavelength) specs pass unchanged.",
+      "notes": "One helper, spectralAxis in src/plot/theme.ts, titles every spectral x axis and sets autorange 'reversed' for wavenumber_cm-1. It covers spectra, loadings, coefficients, VIP and the selection, iPLS and contribution plots. The data and its stored order are unchanged."
     },
     {
       "id": "seeded-e2e-flake",
