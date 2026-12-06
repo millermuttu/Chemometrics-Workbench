@@ -269,3 +269,26 @@ test("the layout and theme are as left after a reload", async ({ page }) => {
   await expect(page.getByRole("tab")).toHaveCount(2);
   await expect(page.getByRole("tab", { name: /gone/ })).toHaveCount(0);
 });
+
+test("a tab opened while the project is still loading stays open (#451)", async ({ page }) => {
+  // The stored tabs are restored once the models list arrives; hold it back
+  // until a tab has been opened, as a quick first click does.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // The project's own record too: the tabs' storage key comes from it.
+  for (const url of ["**/api/models", "**/api/projects"]) {
+    await page.route(url, async (route) => {
+      await held;
+      await route.continue();
+    });
+  }
+  await page.goto("/?token=e2e-token");
+  await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+  await expect(page.getByTestId("pipeline-canvas")).toBeVisible();
+
+  const models = page.waitForResponse("**/api/models");
+  release();
+  await models;
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(page.getByTestId("pipeline-canvas")).toBeVisible();
+});

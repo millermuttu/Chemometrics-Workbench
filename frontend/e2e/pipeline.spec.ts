@@ -304,59 +304,71 @@ test("picking two terminal nodes opens a comparison tab", async ({ page }) => {
 test("a dragged node is written through on the drop, and not opened by the drag", async ({
   page,
 }) => {
-  await openCanvas(page);
-  const node = page.locator('.react-flow__node[data-id="snv"]');
-  const before = (await node.boundingBox())!;
+  const auth = { Authorization: "Bearer e2e-token" };
+  // #451: the layout is put back afterwards, or a second run finds snv
+  // under another node and cannot click it.
+  const original = (await (await page.request.get("/api/pipelines/current/state", { headers: auth })).json())
+    .layout;
+  try {
+    await openCanvas(page);
+    const node = page.locator('.react-flow__node[data-id="snv"]');
+    const before = (await node.boundingBox())!;
 
-  // A real mouse path, for the same reason `connect` uses one: React Flow
-  // follows pointer movement rather than a drop event.
-  await page.mouse.move(before.x + before.width / 2, before.y + 10);
-  await page.mouse.down();
-  await page.mouse.move(before.x + before.width / 2 + 160, before.y + 130, { steps: 12 });
-  await page.mouse.up();
+    // A real mouse path, for the same reason `connect` uses one: React Flow
+    // follows pointer movement rather than a drop event.
+    await page.mouse.move(before.x + before.width / 2, before.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(before.x + before.width / 2 + 160, before.y + 130, { steps: 12 });
+    await page.mouse.up();
 
-  // Within one mount the viewport is fixed, so the box is a fair comparison.
-  const after = (await node.boundingBox())!;
-  expect(Math.round(after.x - before.x)).toBeGreaterThan(100);
+    // Within one mount the viewport is fixed, so the box is a fair comparison.
+    const after = (await node.boundingBox())!;
+    expect(Math.round(after.x - before.x)).toBeGreaterThan(100);
 
-  // The drag consumed the click that ends it: moving a node must not open it.
-  await expect(page.getByRole("tab", { name: /SNV/ })).toHaveCount(0);
+    // The drag consumed the click that ends it: moving a node must not open it.
+    await expect(page.getByRole("tab", { name: /SNV/ })).toHaveCount(0);
 
-  // The claim: the server holds the position it was actually dropped at.
-  //
-  // Asserted as an equality against what the canvas is drawing, not as "it
-  // changed". #170 was a write that succeeded and a read that looked past it,
-  // so every node came back at the position the server *generates* - and a
-  // `.not.toEqual(the old value)` is satisfied by a generated position just as
-  // well as by a stored one. The test passed while the feature did nothing.
-  const drawn = await page
-    .locator('.react-flow__node[data-id="snv"]')
-    .evaluate((element) => {
-      const [x, y] = getComputedStyle(element)
-        .transform.match(/-?\d+\.?\d*/g)!
-        .slice(-2)
-        .map(Number);
-      return { x, y };
-    });
-
-  await expect
-    .poll(async () => {
-      const state = await page.request.get("/api/pipelines/current/state", {
-        headers: { Authorization: "Bearer e2e-token" },
+    // The claim: the server holds the position it was actually dropped at.
+    //
+    // Asserted as an equality against what the canvas is drawing, not as "it
+    // changed". #170 was a write that succeeded and a read that looked past it,
+    // so every node came back at the position the server *generates* - and a
+    // `.not.toEqual(the old value)` is satisfied by a generated position just as
+    // well as by a stored one. The test passed while the feature did nothing.
+    const drawn = await page
+      .locator('.react-flow__node[data-id="snv"]')
+      .evaluate((element) => {
+        const [x, y] = getComputedStyle(element)
+          .transform.match(/-?\d+\.?\d*/g)!
+          .slice(-2)
+          .map(Number);
+        return { x, y };
       });
-      const stored = (await state.json()).layout.snv;
-      return { x: Math.round(stored.x), y: Math.round(stored.y) };
-    })
-    .toEqual({ x: Math.round(drawn.x), y: Math.round(drawn.y) });
 
-  // And the positions of the nodes that were *not* dragged survive the write,
-  // which sends the whole map because the endpoint replaces rather than merges.
-  const stored = await (
-    await page.request.get("/api/pipelines/current/state", {
-      headers: { Authorization: "Bearer e2e-token" },
-    })
-  ).json();
-  expect(Object.keys(stored.layout).length).toBeGreaterThan(1);
+    await expect
+      .poll(async () => {
+        const state = await page.request.get("/api/pipelines/current/state", {
+          headers: { Authorization: "Bearer e2e-token" },
+        });
+        const stored = (await state.json()).layout.snv;
+        return { x: Math.round(stored.x), y: Math.round(stored.y) };
+      })
+      .toEqual({ x: Math.round(drawn.x), y: Math.round(drawn.y) });
+
+    // And the positions of the nodes that were *not* dragged survive the write,
+    // which sends the whole map because the endpoint replaces rather than merges.
+    const stored = await (
+      await page.request.get("/api/pipelines/current/state", {
+        headers: { Authorization: "Bearer e2e-token" },
+      })
+    ).json();
+    expect(Object.keys(stored.layout).length).toBeGreaterThan(1);
+  } finally {
+    await page.request.put("/api/pipelines/current/layout", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { layout: original },
+    });
+  }
 });
 
 /** Dropping a connector on empty canvas offers the steps this build can run,

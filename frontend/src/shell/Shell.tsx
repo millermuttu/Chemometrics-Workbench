@@ -303,6 +303,16 @@ export function Shell() {
   useEffect(() => {
     if (tabsKey && restored.current === tabsKey) writeStored(tabsKey, state);
   }, [state, tabsKey]);
+  // #415: another project's tabs never carry over to this one. Cleared as
+  // the project changes, so a tab opened before the restore below is this
+  // project's, and the restore keeps it (#451).
+  const shownKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // Only a switch from one project to another: the first project's key
+    // arriving after a quick first click must not clear that click's tab.
+    if (shownKey.current && tabsKey && shownKey.current !== tabsKey) dispatch({ type: "reset" });
+    if (tabsKey) shownKey.current = tabsKey;
+  }, [tabsKey]);
   useEffect(() => {
     if (!tabsKey || restored.current === tabsKey) return;
     // An empty project has no pipeline yet: its 404 is an answer, not a wait.
@@ -310,11 +320,7 @@ export function Shell() {
       return;
     restored.current = tabsKey;
     const stored = readStored<TabState>(tabsKey);
-    // #415: another project's tabs never carry over to this one.
-    if (!stored?.tabs) {
-      dispatch({ type: "restore", state: emptyTabs });
-      return;
-    }
+    if (!stored?.tabs) return;
     dispatch({
       type: "restore",
       state: restorable(stored, {
