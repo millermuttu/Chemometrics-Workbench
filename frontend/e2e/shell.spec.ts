@@ -55,14 +55,15 @@ test("the outline previews into one transient tab and pins on a double click", a
   await outline.getByRole("button", { name: /^SNV/ }).first().click();
   const tabs = page.getByRole("tab");
   await expect(tabs).toHaveCount(1);
-  await expect(tabs.first()).toHaveClass(/tr/);
+  // The transient style is on the tab's frame, which holds the tab and its close.
+  await expect(page.locator(".tab").first()).toHaveClass(/tr/);
 
   // A second preview replaces the first rather than adding to it.
   await outline.getByRole("button", { name: /MSC/ }).first().click();
   await expect(tabs).toHaveCount(1);
 
   await outline.getByRole("button", { name: /MSC/ }).first().dblclick();
-  await expect(tabs.first()).not.toHaveClass(/tr/);
+  await expect(page.locator(".tab").first()).not.toHaveClass(/tr/);
   await outline.getByRole("button", { name: /^SNV/ }).first().click();
   await expect(tabs).toHaveCount(2);
 });
@@ -111,7 +112,8 @@ test("tabs close, split and overflow into a searchable menu", async ({ page }) =
   await expect(page.locator(".split .pane")).toHaveCount(2);
 
   const before = await page.getByRole("tab").count();
-  await page.getByRole("tab").first().getByRole("button").click();
+  // #421: the close is beside its tab, hidden from the accessibility tree.
+  await page.locator(".tab").first().locator(".tabx").click();
   await expect(page.getByRole("tab")).toHaveCount(before - 1);
 });
 

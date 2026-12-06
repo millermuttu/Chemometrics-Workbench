@@ -9,6 +9,8 @@ export const SHORTCUTS: [keys: string, what: string][] = [
   ["Esc", "Cancel the running job"],
   [`${MOD}+W or Alt+W`, "Close the tab"],
   [`${MOD}+PageDown / PageUp`, "Next / previous tab"],
+  ["Tab, then Enter", "Move between canvas nodes, and open one"],
+  ["A", "Add a step after the focused canvas node"],
   ["Delete or Backspace", "Remove the focused canvas node (asks first)"],
   ["F", "Fit the canvas"],
   [`${MOD}+B`, "Show or hide the outline"],

@@ -583,7 +583,7 @@ test("an outlier row flags samples by rule, and hovering one names it", async ({
 
   // A flag asks for a look: the row opens the sample's contributions.
   await page.getByTestId("flag-row").first().click();
-  await expect(page.getByTestId("flag-row").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("flag-row").first().getByRole("button")).toHaveAttribute("aria-pressed", "true");
 });
 
 test("ticking flagged samples leaves the rows in place and rings them in both plots (#435)", async ({
