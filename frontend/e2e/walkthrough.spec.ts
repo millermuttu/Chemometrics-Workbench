@@ -588,6 +588,9 @@ test("a column's role is changed in the dataset view, and the step menu follows"
   await version(on).dblclick();
   await expect(page.getByLabel("Role of moisture")).toHaveValue("target");
   await page.getByLabel("Role of moisture").selectOption("group");
+  // #483: staged, not written, until the button.
+  await expect(version(next)).toHaveCount(0);
+  await page.getByRole("button", { name: "Create version (1 role change)" }).click();
   await expect(version(next)).toBeVisible();
 
   // No target and no class: every model listed, disabled, with the reason.
@@ -603,6 +606,7 @@ test("a column's role is changed in the dataset view, and the step menu follows"
   await page.getByRole("button", { name: "Open Dataset view" }).first().click();
   await expect(page.getByTestId("role-changes")).toHaveText(`Changed from v${on}: moisture → group`);
   await page.getByLabel("Role of moisture").selectOption("class");
+  await page.getByRole("button", { name: "Create version (1 role change)" }).click();
   await expect(version(next + 1)).toBeVisible();
   await page.getByRole("button", { name: "Pipeline", exact: true }).click();
   await expect(option("Classification", "PLS-DA 5 LV")).toBeEnabled();
@@ -611,6 +615,7 @@ test("a column's role is changed in the dataset view, and the step menu follows"
   await page.getByRole("button", { name: "Open Dataset view" }).first().click();
   await expect(page.getByTestId("roles-pill")).toHaveText(`1 role changed from v${next}`);
   await page.getByLabel("Role of moisture").selectOption("target");
+  await page.getByRole("button", { name: "Create version (1 role change)" }).click();
   await version(next + 2).dblclick();
   await expect(page.getByTestId("role-changes")).toHaveText(
     `Changed from v${next + 1}: moisture → target`,
@@ -685,6 +690,24 @@ test("the preview names each column's role, and one changed there is v1's (#433)
   const outline = page.getByRole("complementary", { name: "Project outline" });
   await expect(outline.getByRole("button", { name: /v1 · 60×448/ })).toBeVisible();
   await expect(outline.getByRole("button", { name: /v2 · 60×448/ })).toHaveCount(0);
+
+  // #483: two roles changed, Discard writes nothing, Create writes one version with both.
+  await page.getByLabel("Role of supplier").selectOption("class");
+  await page.getByLabel("Role of meat").selectOption("group");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(page.getByLabel("Role of supplier")).toHaveValue("group");
+  await expect(page.getByLabel("Role of meat")).toHaveValue("class");
+  await expect(outline.getByRole("button", { name: /v2 · 60×448/ })).toHaveCount(0);
+
+  await page.getByLabel("Role of supplier").selectOption("class");
+  await page.getByLabel("Role of meat").selectOption("group");
+  await page.getByRole("button", { name: "Create version (2 role changes)" }).click();
+  await expect(outline.getByRole("button", { name: /v2 · 60×448/ })).toBeVisible();
+  await expect(outline.getByRole("button", { name: /v3 · 60×448/ })).toHaveCount(0);
+  await outline.getByRole("button", { name: /v2 · 60×448/ }).dblclick();
+  await expect(page.getByTestId("role-changes")).toContainText("Changed from v1:");
+  await expect(page.getByTestId("role-changes")).toContainText("supplier → class");
+  await expect(page.getByTestId("role-changes")).toContainText("meat → group");
 });
 
 test("a run is renamed, and a run and a model are deleted through the confirmation", async ({

@@ -12,7 +12,8 @@
     "2026-11-02. Signed packages (#339) carry over, blocked on certificates, and are not in the exit criterion.",
     "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done.",
     "2026-12-05. The usability audit (#411) found 13 friction points outside the planned issues; the maintainer put all 13 into Phase 8 (#428 to #440). The two that block, plot redraw (#428) and the Source dataset (#429), come right after the audit.",
-    "2026-12-06. #481 is taken up ad hoc on the Phase 8 list rather than opening a new phase (maintainer)."
+    "2026-12-06. #481 is taken up ad hoc on the Phase 8 list rather than opening a new phase (maintainer).",
+    "2026-12-06. #483 is taken up ad hoc on the Phase 8 list, as #481 was (maintainer)."
   ],
   "status_values": [
     "not_started",
@@ -679,6 +680,23 @@
       "status": "passing",
       "evidence": "2026-12-06, feature/481_prune-runs. uv run pytest: 1081 passed; ruff check, ruff format --check, mypy clean. New in tests/test_api.py: 'runs past keep_runs are pruned keeping named and saved ones' (keep_runs defaults to 20, PATCH /projects/{id} sets 2, 0 is 422, an unknown id 404; six PCA runs with run 1 saved as a model and run 2 named leave numbers [5, 4, 2, 1], the pruned third run's result file is gone, and the next run is number 6) and 'a run a saved model came from is refused by name' (409 run_in_use naming 'pca 2'; deleted once the model is). Both fail with src/ stashed. tests/test_server.py's history test now expects the number field and [2, 1]. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 202 passed (runLabel prefers the server's number); pnpm build built; playwright --project walkthrough 16 passed, including 'a run is renamed, and a run and a model are deleted through the confirmation', which now sees \"saved model 'ridge to delete' came from it\" in the dialog when deleting the run the model came from; --project runs --project exit 12 passed. docs/how-to/deleting.md gained 'Old runs are deleted for you' and the new refusal; mkdocs build --strict exit 0.",
       "notes": "Experiment gained `number`, given once by write_experiment (one past max(highest number, row count)), so pruning does not renumber the outline; runs recorded before keep the positional fallback. Project gained `keep_runs` (default 20, >= 1), set by PATCH /projects/{id} and edited in the outline under the runs (KeepRuns in Sidebar.tsx, saved on blur or Enter). Pruning runs in the job after the run is recorded, however it ended (jobs.submit_run's keep_runs); a lower setting takes effect on the next run, not on the keystroke. executor.delete_runs is now the one delete path (rows, then result files no remaining run and not the current pipeline read); api.remove_experiment and prune_runs both use it. The keep-runs field has no e2e test; its PATCH is covered by the API test."
+    },
+    {
+      "id": "batch-roles",
+      "priority": 36,
+      "area": "frontend",
+      "issue": 483,
+      "title": "Change several column roles, then create one version with a button",
+      "depends_on": [],
+      "user_visible_behavior": "Role changes in Dataset view are staged; 'Create version (N role changes)' writes one version with all of them, and Discard drops them.",
+      "verification": [
+        "pnpm test - staged changes, unstaging by reverting, the request body",
+        "walkthrough e2e: two columns changed give one version recording both; Discard writes nothing",
+        "docs/how-to/column-roles.md describes the button"
+      ],
+      "status": "passing",
+      "evidence": "2026-12-06, feature/483_batch-roles. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 205 passed, including src/__tests__/stage-roles.test.ts (several columns collected, a column set back to its role unstaged, the last choice kept); pnpm build built. pnpm exec playwright test --project walkthrough: 16 passed. 'a column's role is changed in the dataset view' now checks no version is written until 'Create version (1 role change)'; the #433 test stages supplier → class and meat → group, Discard puts both back with no v2, then 'Create version (2 role changes)' writes exactly v2, whose role-changes line names both. With the old DatasetView.tsx the same run fails both role tests (3 failed, 13 passed). docs/how-to/column-roles.md describes the button; mkdocs build --strict exit 0.",
+      "notes": "Frontend only: POST /datasets/{id}/roles already took several roles. Staged changes live in DatasetView state keyed by the version they were made on, so opening another version drops them; a refusal keeps them. Changed menus are drawn in --stale. Excluding samples stays its own button and its own version."
     },
     {
       "id": "signed-packages",
