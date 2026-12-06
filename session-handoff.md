@@ -2,7 +2,7 @@
 
 Compact state for the next session. **Overwrite this file at the end of every session** — it is a snapshot, not a log. Read it first, then `feature_list.json`, `git log` on `dev`, and the open issues.
 
-**Updated:** 2026-12-06 (after v1.4.0)
+**Updated:** 2026-12-06 (after #481, on dev since v1.4.0)
 
 ---
 
@@ -18,6 +18,15 @@ Getting the matrix green on #474 took three fixes:
 - **#477 (PRs #478 and #479):** three e2e races, in the keyboard-only accessibility test, a walkthrough run count, and `docs-helpers.ts` `branch()` reading a null box.
 
 Every `feature_list.json` entry is `passing` except #339, signed packages, which stays `blocked` on an Apple Developer ID and a Windows signing certificate.
+
+**Since v1.4.0, on `dev` only: #481 (PR #482, merged 2026-12-06)**, taken up ad hoc on the Phase 8 list by the maintainer's choice, not as a new phase. Its entry is `prune-runs` in `feature_list.json`, `passing`.
+- After every run, however it ended, unnamed finished runs beyond `Project.keep_runs` (default 20) are deleted with the results nothing else reads. Named runs, runs a saved model came from, and unfinished runs are never deleted and do not count.
+- `keep_runs` is set by `PATCH /projects/{id}` and edited in the outline under the runs ("Keep latest N unnamed runs", `KeepRuns` in `Sidebar.tsx`). A lower value applies at the next run.
+- `Experiment.number` is assigned once by `project.write_experiment`, so the outline's "Run N" no longer shifts when older runs go. Runs recorded before it fall back to their position.
+- `DELETE /experiments/{id}` now refuses (409 `run_in_use`, naming the model) a run a saved model came from. Before, it left the model pointing at a missing run.
+- `executor.delete_runs` is the one delete path for runs; the endpoint and `prune_runs` both use it.
+- The keep-runs field has no e2e test. Its API is tested.
+- This is unreleased: the next dev-into-main merge carries it, and the e2e matrix runs only then.
 
 **No next phase is opened.** `PROPOSAL.md` §16 holds the roadmap. Opening a phase is the maintainer's call.
 
