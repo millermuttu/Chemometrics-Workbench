@@ -32,6 +32,8 @@ describe("a row in the history", () => {
     expect(runLabel(row(), 2, 3)).toBe("Run 1");
     // A fourth arrives; the first is still Run 1.
     expect(runLabel(row(), 3, 4)).toBe("Run 1");
+    // The server's number wins once there is one, so a pruned list does not renumber (#481).
+    expect(runLabel(row({ number: 21 }), 0, 20)).toBe("Run 21");
   });
 
   it("carries the headline the run has, by task", () => {

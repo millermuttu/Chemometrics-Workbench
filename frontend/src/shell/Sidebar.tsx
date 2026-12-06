@@ -7,9 +7,11 @@ import {
   useDeleteVersion,
   useRenameExperiment,
   useExperiments,
+  useKeepRuns,
   useModels,
   usePipeline,
   usePipelineState,
+  useProjects,
   type DatasetEntry,
   type ExperimentRow,
   type ModelRow,
@@ -230,10 +232,47 @@ export function nodeLabels(
   return labels;
 }
 
-/** "Run 12", counted from the project's first rather than from the top of the
- * list, so a run keeps its number as later ones arrive. */
+/** "Run 12": the number the server gave the run when it was recorded (#481),
+ * so it holds when older runs are deleted. A run recorded before numbers
+ * existed is counted from the project's first. */
 export function runLabel(run: ExperimentRow, index: number, total: number): string {
-  return run.name || `Run ${total - index}`;
+  return run.name || `Run ${run.number ?? total - index}`;
+}
+
+/** "Keep latest N unnamed runs" (#481), saved when the field is left. */
+function KeepRuns({ projectId }: { projectId: string | undefined }) {
+  const project = useProjects().data?.find((entry) => entry.project_id === projectId);
+  const save = useKeepRuns();
+  const [draft, setDraft] = useState<string | null>(null);
+  if (!project || !projectId) return null;
+  const commit = () => {
+    const keep = Number(draft);
+    if (draft !== null && Number.isInteger(keep) && keep >= 1 && keep !== project.keep_runs)
+      save.mutate({ projectId, keep });
+    setDraft(null);
+  };
+  return (
+    <label
+      className="sdim"
+      style={{ display: "block", padding: "4px 10px 4px 26px", fontSize: 11 }}
+      title="Older unnamed runs are deleted after each run. Named runs and runs a saved model came from are always kept."
+    >
+      Keep latest{" "}
+      <input
+        type="number"
+        min={1}
+        aria-label="Unnamed runs to keep"
+        value={draft ?? project.keep_runs}
+        onChange={(event) => setDraft(event.target.value)}
+        onBlur={commit}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") commit();
+        }}
+        style={{ width: 48 }}
+      />{" "}
+      unnamed runs
+    </label>
+  );
 }
 
 /** Every run's label by id, numbered as the outline numbers them (#434). */
@@ -274,7 +313,7 @@ export function modelFigure(model: ModelRow): string {
 
 /** What goes with each kind of item, as the confirmation states it (#414). */
 export const RUN_CONSEQUENCE =
-  "Its record and the results no other run and not the pipeline still read are removed; saved models keep their files.";
+  "Its record and the results no other run and not the pipeline still read are removed.";
 export const MODEL_CONSEQUENCE = "Its registry entry and its artifact file are removed.";
 export function versionConsequence(entry: DatasetEntry): string {
   return entry.versions.length === 1
@@ -395,6 +434,8 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             }
           />
         ))}
+
+        {collapsed ? null : <KeepRuns projectId={projectId} />}
 
         <Head label="Models" note={models.data ? String(models.data.length) : undefined} />
         {/* What this project holds, newest first (#219). Saving a fitted

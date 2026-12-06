@@ -872,6 +872,15 @@ class Experiment(Base):
         exclude_if=_unset,
         description="What the user called this run (#414). Absent, the outline numbers it.",
     )
+    number: int | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=_unset,
+        description=(
+            "The run's number in its project, given once when it is first recorded (#481), so "
+            "a run keeps its number when older ones are deleted. Absent on runs recorded before."
+        ),
+    )
 
     @model_validator(mode="after")
     def _status_consistent(self) -> Self:
@@ -918,3 +927,11 @@ class Project(Base):
         description="Project directory on the user's disk. Datasets and artifacts live here."
     )
     created_at: datetime = Field(default_factory=_now)
+    keep_runs: int = Field(
+        default=20,
+        ge=1,
+        description=(
+            "How many unnamed runs are kept (#481). Older ones are deleted after each run; a "
+            "named run and a run a saved model came from are never counted or deleted."
+        ),
+    )

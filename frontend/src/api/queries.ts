@@ -16,6 +16,8 @@ export interface Project {
   created_at: string;
   /** The server's own version, which is what every experiment records. */
   app_version: string;
+  /** How many unnamed runs are kept; older ones go after each run (#481). */
+  keep_runs: number;
 }
 
 /** What a column of a dataset is for (#371), as `models.ColumnRole` says. */
@@ -393,6 +395,20 @@ export function useProjects() {
   return useQuery({ queryKey: ["projects"], queryFn: () => api<Project[]>("/projects") });
 }
 
+/** How many unnamed runs the project keeps (#481). */
+export function useKeepRuns() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ projectId, keep }: { projectId: string; keep: number }) =>
+      api<Project>(`/projects/${projectId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keep_runs: keep }),
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: ["projects"] }),
+  });
+}
+
 /** A new project is empty because nothing has been imported into it, and a
  * dataset is past the envelope because of its own shape. Both states used to
  * need a query parameter; #89 removed the parameters and the states are
@@ -585,6 +601,8 @@ export interface ExperimentRow {
   experiment_id: string;
   /** What the user called it (#414); `null` reads as "Run N". */
   name?: string | null;
+  /** Its number in the project, fixed when recorded (#481); absent on older runs. */
+  number?: number | null;
   status: string;
   started_at: string | null;
   finished_at: string | null;

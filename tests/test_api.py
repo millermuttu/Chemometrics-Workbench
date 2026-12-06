@@ -1448,6 +1448,57 @@ def test_deleting_a_model_removes_its_row_and_its_artifact(
     assert client.delete(f"/api/models/{model['model_id']}").status_code == 404
 
 
+def test_runs_past_keep_runs_are_pruned_keeping_named_and_saved_ones(
+    client: TestClient, project: Path
+) -> None:
+    """#481: unnamed runs beyond `keep_runs` go after each run, with their
+    results; a named run and a run a saved model came from stay, and every
+    run keeps its number."""
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    project_id = client.get("/api/projects").json()[0]["project_id"]
+    assert client.get(f"/api/projects/{project_id}").json()["keep_runs"] == 20
+    changed = client.patch(f"/api/projects/{project_id}", json={"keep_runs": 2})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["keep_runs"] == 2
+    assert client.patch(f"/api/projects/{project_id}", json={"keep_runs": 0}).status_code == 422
+    assert client.patch("/api/projects/nope", json={"keep_runs": 3}).status_code == 404
+
+    saved = _pca_run(client, 1)
+    assert client.post("/api/results/pca/save", json={"name": "pca 1"}).status_code == 201
+    named = _pca_run(client, 2)
+    client.patch(f"/api/experiments/{named['experiment_id']}", json={"name": "baseline"})
+    before = _results(project)
+    pruned = _pca_run(client, 3)
+    third = _results(project) - before
+    assert third, "the third run wrote a result of its own"
+    _pca_run(client, 4)
+    _pca_run(client, 5)
+
+    history = client.get("/api/experiments").json()
+    assert [run["number"] for run in history] == [5, 4, 2, 1]
+    ids = {run["experiment_id"] for run in history}
+    assert {saved["experiment_id"], named["experiment_id"]} <= ids
+    assert pruned["experiment_id"] not in ids
+    assert not third & _results(project), "a pruned run's result goes with it"
+
+    # The next run is numbered past the highest, not past the count.
+    assert _pca_run(client, 6)["number"] == 6
+
+
+def test_a_run_a_saved_model_came_from_is_refused_by_name(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    run = _pca_run(client, 2)
+    model = client.post("/api/results/pca/save", json={"name": "pca 2"}).json()
+
+    refused = client.delete(f"/api/experiments/{run['experiment_id']}")
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "run_in_use"
+    assert "'pca 2'" in refused.json()["error"]["message"]
+
+    assert client.delete(f"/api/models/{model['model_id']}").status_code == 204
+    assert client.delete(f"/api/experiments/{run['experiment_id']}").status_code == 204
+
+
 def test_a_version_in_use_is_refused_by_name_and_an_unused_one_is_deleted(
     client: TestClient, project: Path
 ) -> None:

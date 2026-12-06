@@ -1110,6 +1110,7 @@ def test_the_history_lists_every_run_newest_first_and_each_one_opens(
     assert set(history[0]) == {
         "experiment_id",
         "name",
+        "number",
         "status",
         "started_at",
         "finished_at",
@@ -1119,6 +1120,7 @@ def test_the_history_lists_every_run_newest_first_and_each_one_opens(
         "error",
         "metrics",
     }
+    assert [row["number"] for row in history] == [2, 1], "numbered in the order they ran"
 
     # The head of the history is what `current` means, and every row opens.
     current = client.get("/api/experiments/current", headers=AUTH).json()
