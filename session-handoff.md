@@ -2,63 +2,40 @@
 
 Compact state for the next session. **Overwrite this file at the end of every session** — it is a snapshot, not a log. Read it first, then `feature_list.json`, `git log` on `dev`, and the open issues.
 
-**Updated:** 2026-11-03 (after v1.3.0)
+**Updated:** 2026-12-06 (Phase 8 complete on `dev`; release not yet done)
 
 ---
 
 ## Where things stand
 
-**`v1.3.0` is released** (2026-11-02): #407 merged dev into main, the annotated tag was pushed, and
-the Release workflow (run 41501229040) published
-https://github.com/millermuttu/Chemometrics-Workbench/releases/tag/v1.3.0 with the Linux (73.7 MB),
-macOS (48.3 MB) and Windows (63.5 MB) packages. Phase 7, modelling breadth, is closed; its exit run is
-`docs/phase-7/exit-run.md`, written by `tests/exit_run_phase7.py`, met on all 31 checks. #425 closes the
-phase (CLAUDE.md, the release evidence) and closed #383; merged.
+**Every Phase 8 feature is merged into `dev` and `passing`** in `feature_list.json`, except:
+- `phase-8-exit-run` (#424) is `in_progress`. Its walk and record are merged (#473): `docs/phase-8/exit-run.md`, recorded by `frontend/e2e/exit-run.spec.ts` in the `exit` Playwright project (port 8773). Version 1.4.0 is in `pyproject.toml`. Only the release half remains.
+- `signed-packages` (#339) stays `blocked` on an Apple Developer ID and a Windows signing certificate.
 
-**Phase 8 — UI/UX and usability, towards `v1.4.0` — is planned but not opened.** Its issues are open,
-one per feature, each with the change and its "done when":
+Merged this session, in order:
+- #421, accessibility: axe in e2e, `--ink3` contrast, the tab list, canvas keys Enter and A.
+- #422, design brief §11 settled: decision 0008.
+- #468, wavenumber axes drawn high to low. This was a new issue raised by #422's answer.
+- #451, the seeded e2e flake. Its root cause: #413's tab restore wiped a tab opened before the project loaded.
+- #423, how-tos for projects, deleting and shortcuts.
+- #424, the exit walk and version 1.4.0.
 
-| Issue | Feature id | What |
-| --- | --- | --- |
-| #410 | `panel-resize-gap` | Widening the sidebar/inspector leaves a gap: `.side`/`.insp` keep fixed widths inside the resized wrapper (`styles/shell.css:23,25`, `Shell.tsx:425,534`). First. |
-| #411 | `usability-audit` | Walk the worked examples as a new user; `docs/phase-8/usability-audit.md`; each friction point an issue. Before the rest. |
-| #412 | `theme-icon` | Sun/moon icon instead of the "Dark"/"Light" button (`Shell.tsx:400`). |
-| #413 | `remember-layout` | Theme, panel widths, collapsed state, open tabs in localStorage per project. |
-| #414 | `delete-items` | DELETE experiments, models, dataset versions (refused while in use); rename experiments; in-app confirmation. |
-| #415 | `project-switcher` | Header dropdown: recent projects, new, open folder; the server switches project in place; in-app folder browser. |
-| #416 | `shortcuts` | Keyboard shortcuts and a `?` overlay. |
-| #417 | `run-notices` | Non-blocking notice when a run finishes or fails. |
-| #418 | `example-dataset` | Open Tecator or the meat set from the empty project. |
-| #419 | `parameter-help` | One-line help and range on every inspector field, from the Pydantic schema. |
-| #420 | `error-messages` | Every user-facing message names what failed and what to do. |
-| #421 | `accessibility` | axe in e2e, focus order, labels, AA contrast, keyboard canvas. |
-| #422 | `design-questions` | Settle DESIGN_BRIEF.md §11 questions 2-4. |
-| #423 | `docs-phase-8` | How-tos for projects, deleting, shortcuts; screenshots. |
-| #424 | `phase-8-exit-run` | Scripted Playwright walk; timing optional; v1.4.0. |
+The full local Playwright suite on the last branch passed 136/136.
 
-**Maintainer's decisions for Phase 8 (2026-11-02)** — record them in the new list's `decisions`:
-switch projects in place and ask for the project folder; confirm before every delete (no trash, no
-undo); run the usability audit; **no undo/redo**; version `v1.4.0`; timing the exit run is optional;
-the sidebar gap fix waits for the phase (not a pre-phase fix). Signed packages (#339) carry over, blocked.
+**The release half of #424 is not started, and waits on the maintainer's go-ahead.** It is:
+1. a pull request from `dev` into `main`, whose CI runs the e2e matrix, which only runs on that PR (#392);
+2. once green, the merge;
+3. `git tag -a v1.4.0` and push it, which makes release.yml publish the release;
+4. then close #424, set `phase-8-exit-run` to `passing` with the release evidence, and close the phase: CLAUDE.md, the README's Phase 8 paragraph, and archiving `feature_list.json` into `docs/phase-8/`.
 
-**The only other open issue is #339, signed packages: `blocked`** on an Apple Developer ID with
-notarisation and a Windows code-signing certificate, which only the maintainer can supply.
+## What Phase 8 left behind, worth knowing
 
-## What Phase 7 left behind, worth knowing
-
-- **Arrays are float64 (#402, decision 0007).** The rank tolerance keeps float32's epsilon as the
-  data's precision. Exports are held to the parity predictions class (rtol 1e-6, atol 1e-9).
-- **Exactly rank-deficient data is now real.** float32 noise used to lift ranks; in float64 a
-  synthetic matrix can be exactly rank r. #404: `executor._spe` reports SPE zero, limit 0.0 and a
-  caveat when a PCA keeps every component. PLS's chi-squared SPE limit on a zero residual is not
-  covered. SIMCA still refuses a full-rank class (its rule needs the Q limit). Test data that should
-  not be low-rank needs an irregular term.
-- **e2e runs only on the dev-into-main PR (#392)**, so a Phase 7 UI change (the grouped menu) broke
-  `empty.spec.ts` unnoticed until #407 (#408). Run the changed spec locally before merging a UI
-  feature, and run a spec **file**, not one test: tests in a file share one server's project in order.
-- **A macOS runner can fail to be acquired** ("The job was not acquired by Runner of type hosted"):
-  a `cancelled` package job, not a code failure. Closing and reopening the PR reran the checks.
-- `results_payload` serves each regression's `cross_validated` predictions (#383).
+- **Tabs.** A tab is now a `role="presentation"` frame around a `role="tab"` span. The close × is `.tabx`, `aria-hidden`, so e2e should reach it through `.tab .tabx`, not `getByRole("tab").getByRole("button")`. A transient tab's `tr` class is on `.tab`.
+- **The tab restore merges** stored tabs with any opened while loading. A `reset` happens only when one project key gives way to another (`Shell.tsx`, the `shownKey` ref).
+- **e2e hygiene.** A spec that changes the seeded project's pipeline or layout puts it back in a `finally`. The `--repeat-each 3` run of `pipeline.spec.ts` passes.
+- **`spectralAxis(theme, axis)`** in `plot/theme.ts` is the one way to draw a spectral x axis. It reverses a wavenumber axis.
+- **Every e2e server shares one config home**, so the project menu lists many test projects. A docs screenshot of that menu was dropped for this reason.
+- `@axe-core/playwright` is a dev dependency. If `pnpm add` fails with ERR_PNPM_UNEXPECTED_STORE, pass `--store-dir` with the existing store's path.
 
 ## Development data
 
@@ -107,7 +84,7 @@ that moves a quoted number fails the suite until the page is updated.
 so a user's pan survives), React Flow's `Controls` give a fit-view button, and the add-step menu
 opens away from the nearer window edge. `docs-examples.spec.ts` no longer reloads or drops upward.
 
-**Merging:** on 2026-11-02 the maintainer said to merge #405, #406, #409 and #407 once green and to tag v1.3.0; done. No standing approval carries into a new session.
+**Merging:** on 2026-12-05 the maintainer said to finish Phase 8's tasks in order, each through a pull request into `dev` merged once green; done through #473. That did not cover the dev-into-main merge or the v1.4.0 tag. No standing approval carries into a new session.
 
 **CI polling:** the unauthenticated `api.github.com` is rate-limited (60 requests an hour) and a
 30-second poll exhausts it; read check runs through `mcp__github__pull_request_read` instead.
@@ -158,8 +135,5 @@ which is the number #176 is judged by.
 
 ## Next action
 
-1. #425 merged (closed #383).
-2. Open Phase 8: on a `docs/open-phase-8` branch, archive `feature_list.json` to
-   `docs/phase-7/feature_list.json`, write Phase 8's list from #410-#424 with the decisions above, add the
-   Phase 8 row to `PROPOSAL.md` §16 and republish the proposal artifact, update CLAUDE.md. Then start
-   #410 (sidebar gap), then #411 (audit).
+1. With the maintainer's go-ahead, release v1.4.0: open the `dev` into `main` pull request, wait for the e2e matrix, merge, push the annotated tag `v1.4.0`, and check the published release.
+2. Record the release in `phase-8-exit-run`'s evidence, then close the phase: CLAUDE.md, README and the archived feature list.
