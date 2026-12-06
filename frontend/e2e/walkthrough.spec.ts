@@ -722,9 +722,17 @@ test("a run is renamed, and a run and a model are deleted through the confirmati
   await outline.getByRole("button", { name: /^ridge to delete/ }).dblclick();
   await expect(page.getByTestId("model-view")).toBeVisible();
 
+  // #481: the run the model came from - the newest - is refused, naming it.
+  const dialog = page.getByRole("alertdialog");
+  const origin = (await runs.first().innerText()).split("\n")[0].trim();
+  await outline.getByRole("button", { name: `Delete ${origin}`, exact: true }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("saved model 'ridge to delete' came from it");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(runs.first()).toContainText(origin);
+
   // Cancel first: nothing goes.
   await outline.getByRole("button", { name: "Delete ridge to delete" }).click();
-  const dialog = page.getByRole("alertdialog");
   await expect(dialog).toContainText("Delete ridge to delete?");
   await expect(dialog).toContainText("artifact file");
   await dialog.getByRole("button", { name: "Cancel" }).click();

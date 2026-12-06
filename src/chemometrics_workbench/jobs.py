@@ -64,6 +64,7 @@ from chemometrics_workbench.executor import (
     RunCancelled,
     execute,
     experiment_for,
+    prune_runs,
 )
 from chemometrics_workbench.models import DatasetVersion, ExperimentStatus, Pipeline
 from chemometrics_workbench.project import write_experiment
@@ -312,8 +313,12 @@ def submit_run(
     directory: str | Path,
     pipeline: Pipeline,
     version: DatasetVersion,
+    keep_runs: int | None = None,
 ) -> Job:
     """Submit one pipeline execution, wired to its job.
+
+    With `keep_runs`, the unnamed runs beyond that many are deleted once this
+    one is recorded, however it ended (#481).
 
     Here rather than at the call site so that the endpoint and the tests wire
     the executor to the table the same way: progress in, cancellation out, and
@@ -323,6 +328,13 @@ def submit_run(
     started_at = datetime.now(UTC)
 
     def work(reporter: Reporter) -> Run:
+        try:
+            return _work(reporter)
+        finally:
+            if keep_runs is not None:
+                _prune(directory, keep_runs)
+
+    def _work(reporter: Reporter) -> Run:
         # The experiment is written by whichever way the run ends, because a
         # failed experiment is a result too - `models.py` says so on the field -
         # and an endpoint in the published contract that only ever answers 404
@@ -353,6 +365,14 @@ def submit_run(
         return run
 
     return jobs.submit(experiment_id, work)
+
+
+def _prune(directory: str | Path, keep: int) -> None:
+    """Prune old runs, never letting that failure lose the run itself."""
+    try:
+        prune_runs(directory, keep)
+    except Exception:  # pragma: no cover - a locked file must not eat the result
+        _log.exception("could not prune the runs of %s", directory)
 
 
 def _record(

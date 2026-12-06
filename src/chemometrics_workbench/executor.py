@@ -177,8 +177,13 @@ from chemometrics_workbench.models import (
 )
 from chemometrics_workbench.project import (
     ProjectError,
+    delete_experiment,
     read_array,
     read_cache_index,
+    read_datasets,
+    read_experiments,
+    read_models,
+    read_pipeline,
     write_array,
     write_cache_index,
     write_json,
@@ -225,6 +230,7 @@ __all__ = [
     "class_metrics",
     "classification_metrics",
     "confusion_matrix",
+    "delete_runs",
     "execute",
     "experiment_for",
     "governing_folds",
@@ -234,6 +240,7 @@ __all__ = [
     "node_keys",
     "node_label",
     "permutation_test_for",
+    "prune_runs",
     "result_path",
     "stored",
     "stored_display",
@@ -1217,6 +1224,61 @@ def result_path(directory: str | Path, key: str) -> Path:
     nodes can share a file; a result belongs to its node.
     """
     return Path(directory) / RESULTS_DIR / f"{key}.json"
+
+
+def _result_keys(directory: str | Path, pipeline: Pipeline) -> set[str]:
+    """The result files a pipeline's estimators read: its keys on its own version."""
+    wanted = {str(node.version_id) for node in pipeline.nodes if node.type == "source"}
+    for entry in read_datasets(directory):
+        for version in entry.versions:
+            if str(version.version_id) in wanted:
+                keys = node_keys(pipeline, version)
+                return {keys[node.id] for node in pipeline.nodes if node.type == "estimator"}
+    return set()
+
+
+def delete_runs(directory: str | Path, experiment_ids: Sequence[str]) -> None:
+    """Delete runs' rows, then the result files no remaining run and not the
+    current pipeline still read (#414, #481).
+
+    Rows first, files after the commit: the other order could leave a row
+    naming nothing, where this one leaves at worst an orphan file.
+    """
+    doomed = set(experiment_ids)
+    if not doomed:
+        return
+    everything = read_experiments(directory)
+    for experiment_id in doomed:
+        delete_experiment(directory, experiment_id)
+    current = read_pipeline(directory)
+    kept: set[str] = set()
+    for pipeline in [
+        *(run.pipeline_snapshot for run in everything if str(run.experiment_id) not in doomed),
+        *([current] if current else []),
+    ]:
+        kept |= _result_keys(directory, pipeline)
+    for run in everything:
+        if str(run.experiment_id) in doomed:
+            for key in _result_keys(directory, run.pipeline_snapshot) - kept:
+                result_path(directory, key).unlink(missing_ok=True)
+
+
+def prune_runs(directory: str | Path, keep: int) -> list[str]:
+    """Delete unnamed, finished runs beyond the newest `keep` (#481).
+
+    A named run, a run a saved model came from and an unfinished run are never
+    deleted and do not count towards the limit. Returns the ids deleted.
+    """
+    saved = {str(model.experiment_id) for model in read_models(directory)}
+    unfinished = (ExperimentStatus.PENDING, ExperimentStatus.RUNNING)
+    candidates = [
+        str(run.experiment_id)
+        for run in read_experiments(directory)
+        if run.name is None and run.status not in unfinished and str(run.experiment_id) not in saved
+    ]
+    doomed = candidates[keep:]
+    delete_runs(directory, doomed)
+    return doomed
 
 
 def _estimator(

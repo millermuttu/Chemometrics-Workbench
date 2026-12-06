@@ -75,13 +75,12 @@ from chemometrics_workbench.executor import (
     Progress,
     RunCancelled,
     class_metrics,
+    delete_runs,
     governing_split,
     has_kernel,
     metrics_for,
     node_axis,
-    node_keys,
     permutation_test_for,
-    result_path,
     stored,
 )
 from chemometrics_workbench.executor import stored_display as _stored_display
@@ -94,7 +93,6 @@ from chemometrics_workbench.models import (
     ColumnRole,
     Dataset,
     DatasetVersion,
-    EstimatorNode,
     EstimatorSpec,
     Experiment,
     ExperimentStatus,
@@ -116,7 +114,6 @@ from chemometrics_workbench.project import (
     class_label,
     config_dir,
     create_project,
-    delete_experiment,
     delete_model,
     delete_version,
     derive_roles,
@@ -139,6 +136,7 @@ from chemometrics_workbench.project import (
     write_layout,
     write_model,
     write_pipeline,
+    write_project,
 )
 from chemometrics_workbench.regression import PCR, PLS, coefficients_original_units
 from chemometrics_workbench.report import render_report, report_filename
@@ -409,6 +407,25 @@ def get_project(project_id: str) -> Any:
     if str(project.project_id) != project_id:
         raise _fail(404, "not_found", f"no project {project_id} is open.", project_id=project_id)
     return _project_json(project)
+
+
+class ProjectSettings(BaseModel):
+    keep_runs: int = Field(ge=1, le=10_000)
+
+
+@router.patch("/projects/{project_id}")
+def update_project(project_id: str, body: ProjectSettings) -> Any:
+    """Change the project's settings: how many unnamed runs are kept (#481).
+
+    A lower value prunes on the next run, not here: a setting that deleted on
+    the keystroke would take runs while a number is still being typed.
+    """
+    directory, project = _project()
+    if str(project.project_id) != project_id:
+        raise _fail(404, "not_found", f"no project {project_id} is open.", project_id=project_id)
+    changed = project.model_copy(update={"keep_runs": body.keep_runs})
+    write_project(directory, changed)
+    return _project_json(changed)
 
 
 @router.get("/projects/{project_id}/datasets")
@@ -1908,6 +1925,7 @@ def experiment_row(experiment: Experiment) -> dict[str, Any]:
     return {
         "experiment_id": str(experiment.experiment_id),
         "name": experiment.name,
+        "number": experiment.number,
         "status": experiment.status.value,
         "started_at": experiment.started_at.isoformat() if experiment.started_at else None,
         "finished_at": experiment.finished_at.isoformat() if experiment.finished_at else None,
@@ -2028,7 +2046,7 @@ def run_experiment(experiment_id: str) -> Any:
     §11: experiments are submitted as jobs, not waited on. The body is the
     job's, which is what the screen polls.
     """
-    directory, _ = _project()
+    directory, project = _project()
     pipeline = _current_pipeline(directory)
     version = _current_version(directory, pipeline)
     if version is None:
@@ -2038,7 +2056,9 @@ def run_experiment(experiment_id: str) -> Any:
             "the pipeline's source node points at a dataset version this project does not "
             "hold. Import the file again, or start a pipeline on a dataset it does have.",
         )
-    job = submit_run(JOBS, str(pipeline.pipeline_id), directory, pipeline, version)
+    job = submit_run(
+        JOBS, str(pipeline.pipeline_id), directory, pipeline, version, project.keep_runs
+    )
     return job.payload()
 
 
@@ -2737,15 +2757,6 @@ def _unlink(directory: Path, relative: str) -> None:
         resolve_inside(directory, relative).unlink(missing_ok=True)
 
 
-def _result_keys(directory: Path, pipeline: Pipeline) -> set[str]:
-    """The result files a pipeline's estimators read: its keys on its own version."""
-    version = _current_version(directory, pipeline)
-    if version is None:
-        return set()
-    keys = node_keys(pipeline, version)
-    return {keys[node.id] for node in pipeline.nodes if isinstance(node, EstimatorNode)}
-
-
 class Rename(BaseModel):
     name: str = Field(min_length=1, max_length=200)
 
@@ -2772,24 +2783,24 @@ def remove_experiment(experiment_id: str) -> None:
             "this run has not finished. Cancel it, then delete it.",
             experiment_id=experiment_id,
         )
+    models = [
+        model.name
+        for model in read_models(directory)
+        if model.experiment_id == experiment.experiment_id
+    ]
+    if models:
+        raise _fail(
+            409,
+            "run_in_use",
+            f"this run cannot be deleted: saved model {', '.join(repr(m) for m in models)} "
+            "came from it. Delete the model first.",
+            experiment_id=experiment_id,
+            models=models,
+        )
     try:
-        delete_experiment(directory, str(experiment.experiment_id))
-        others = [
-            other
-            for other in read_experiments(directory)
-            if other.experiment_id != experiment.experiment_id
-        ]
-        current = read_pipeline(directory)
+        delete_runs(directory, [str(experiment.experiment_id)])
     except ProjectError as error:
         raise _fail(500, "project_unavailable", str(error)) from error
-    kept: set[str] = set()
-    for pipeline in [
-        *(other.pipeline_snapshot for other in others),
-        *([current] if current else []),
-    ]:
-        kept |= _result_keys(directory, pipeline)
-    for key in _result_keys(directory, experiment.pipeline_snapshot) - kept:
-        result_path(directory, key).unlink(missing_ok=True)
 
 
 @router.delete("/models/{model_id}", status_code=204)

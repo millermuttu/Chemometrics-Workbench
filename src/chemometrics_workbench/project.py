@@ -108,6 +108,7 @@ __all__ = [
     "write_layout",
     "write_model",
     "write_pipeline",
+    "write_project",
 ]
 
 #: The five files the database replaced. They are still named here because a
@@ -215,6 +216,13 @@ def open_project(directory: str | os.PathLike[str]) -> Project:
 
     _remember(path, project)
     return project
+
+
+def write_project(directory: str | os.PathLike[str], project: Project) -> None:
+    """Replace the project's record: its settings (#481)."""
+    with _session(Path(directory)) as session:
+        session.merge(_project_row(project))
+        session.commit()
 
 
 def _import_json_project(path: Path) -> None:
@@ -920,8 +928,23 @@ def read_experiment(directory: str | os.PathLike[str]) -> Experiment | None:
 
 
 def write_experiment(directory: str | os.PathLike[str], experiment: Experiment) -> None:
+    """Record a run, numbering it if it is new (#481).
+
+    The number is one past the highest given, or past the count of runs for a
+    project whose older runs were recorded before numbers existed, so a run
+    keeps its "Run N" when older runs are deleted.
+    """
     path = Path(directory)
     with _session(path) as session:
+        if experiment.number is None:
+            previous = session.get(db.ExperimentRow, str(experiment.experiment_id))
+            if previous is not None:
+                number = json.loads(previous.document).get("number")
+            else:
+                rows = session.scalars(select(db.ExperimentRow.document)).all()
+                numbers = [json.loads(row).get("number") or 0 for row in rows]
+                number = max([len(rows), *numbers]) + 1
+            experiment = experiment.model_copy(update={"number": number})
         session.merge(_experiment_row(experiment))
         session.commit()
 

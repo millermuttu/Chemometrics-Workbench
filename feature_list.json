@@ -11,7 +11,8 @@
     "2026-11-02. Timing the exit run is optional.",
     "2026-11-02. Signed packages (#339) carry over, blocked on certificates, and are not in the exit criterion.",
     "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done.",
-    "2026-12-05. The usability audit (#411) found 13 friction points outside the planned issues; the maintainer put all 13 into Phase 8 (#428 to #440). The two that block, plot redraw (#428) and the Source dataset (#429), come right after the audit."
+    "2026-12-05. The usability audit (#411) found 13 friction points outside the planned issues; the maintainer put all 13 into Phase 8 (#428 to #440). The two that block, plot redraw (#428) and the Source dataset (#429), come right after the audit.",
+    "2026-12-06. #481 is taken up ad hoc on the Phase 8 list rather than opening a new phase (maintainer)."
   ],
   "status_values": [
     "not_started",
@@ -659,6 +660,25 @@
       "status": "passing",
       "evidence": "2026-12-06, feature/424_exit-run. frontend/e2e/exit-run.spec.ts runs in a new 'exit' Playwright project (port 8773, an empty project). Run alone it passed in 6.3 s, and it also passed in the full suite: `pnpm exec playwright test` 136 passed (7.4m). Steps logged: a project created through the menu, Tecator opened, SNV, SG d1, Mean centre and PLS 5 LV added through the step list, Save, Ctrl/Cmd+Enter; export-json downloaded pls_5_lv_model.json and Save model registered it; dark theme and a folded inspector kept across a reload; model and Run 1 deleted through the confirmation; tecator v1 refused with \"tecator v1 cannot be deleted: the pipeline's Source reads it; point the Source at another version first.\" docs/phase-8/exit-run.md records the walk and maps every audit finding to its closing issue, or to its deferral with a reason. Version 1.4.0 in pyproject.toml and uv.lock. Release: #474's e2e matrix, run 47622977936, was green on ubuntu, macOS and windows (2026-12-06 07:34-07:38 UTC). #474 merged dev into main (4ad6308). The annotated tag v1.4.0 was pushed, and the Release workflow (run 47624257551) published https://github.com/millermuttu/Chemometrics-Workbench/releases/tag/v1.4.0 at 2026-12-06T07:46:04Z with the Linux (74.0 MB), macOS (48.1 MB) and Windows (63.8 MB) packages.",
       "notes": "Met and released. Before the matrix went green it found #475 (a switch kept the old project.db open) and #477 (three e2e races); both are fixed."
+    },
+    {
+      "id": "prune-runs",
+      "priority": 35,
+      "area": "backend",
+      "issue": 481,
+      "title": "Prune old unnamed runs, keeping the latest N; refuse to delete a run a saved model came from",
+      "depends_on": [
+        "delete-items"
+      ],
+      "user_visible_behavior": "After a run finishes, unnamed runs beyond the latest N (a project setting, default 20) are deleted; named runs, runs a saved model came from, and unfinished runs are kept. Runs keep their number after older ones go. Deleting a run a saved model came from is refused, naming the model.",
+      "verification": [
+        "uv run pytest - API tests cover pruning, each protection, file cleanup, the setting, stable run numbers and the 409",
+        "an e2e test sees the refusal for a run a saved model came from",
+        "docs/how-to/deleting.md describes the retention rule"
+      ],
+      "status": "passing",
+      "evidence": "2026-12-06, feature/481_prune-runs. uv run pytest: 1081 passed; ruff check, ruff format --check, mypy clean. New in tests/test_api.py: 'runs past keep_runs are pruned keeping named and saved ones' (keep_runs defaults to 20, PATCH /projects/{id} sets 2, 0 is 422, an unknown id 404; six PCA runs with run 1 saved as a model and run 2 named leave numbers [5, 4, 2, 1], the pruned third run's result file is gone, and the next run is number 6) and 'a run a saved model came from is refused by name' (409 run_in_use naming 'pca 2'; deleted once the model is). Both fail with src/ stashed. tests/test_server.py's history test now expects the number field and [2, 1]. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 202 passed (runLabel prefers the server's number); pnpm build built; playwright --project walkthrough 16 passed, including 'a run is renamed, and a run and a model are deleted through the confirmation', which now sees \"saved model 'ridge to delete' came from it\" in the dialog when deleting the run the model came from; --project runs --project exit 12 passed. docs/how-to/deleting.md gained 'Old runs are deleted for you' and the new refusal; mkdocs build --strict exit 0.",
+      "notes": "Experiment gained `number`, given once by write_experiment (one past max(highest number, row count)), so pruning does not renumber the outline; runs recorded before keep the positional fallback. Project gained `keep_runs` (default 20, >= 1), set by PATCH /projects/{id} and edited in the outline under the runs (KeepRuns in Sidebar.tsx, saved on blur or Enter). Pruning runs in the job after the run is recorded, however it ended (jobs.submit_run's keep_runs); a lower setting takes effect on the next run, not on the keystroke. executor.delete_runs is now the one delete path (rows, then result files no remaining run and not the current pipeline read); api.remove_experiment and prune_runs both use it. The keep-runs field has no e2e test; its PATCH is covered by the API test."
     },
     {
       "id": "signed-packages",

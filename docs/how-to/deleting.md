@@ -16,11 +16,25 @@ The name is used wherever the run is named: in the outline, in the run's own vie
 
 Each run, model and version in the outline has a bin. Choosing it asks first, and says what will go:
 
-- **A run.** Its record goes, and so do the results that no other run and not the pipeline still read. Saved models keep their own files.
+- **A run.** Its record goes, and so do the results that no other run and not the pipeline still read.
 - **A saved model.** Its registry entry and its artifact file go.
 - **A dataset version.** Its record goes, and so does its array, unless another version shares it. If it is the dataset's only version, the dataset goes with it.
 
 **A deletion cannot be undone.** A tab showing what was deleted closes.
+
+## Old runs are deleted for you
+
+Every press of **Run pipeline** records a run. So that the list does not grow without end, a project keeps its latest **20** unnamed runs. When a run finishes, older unnamed runs past that number are deleted, together with results that nothing else reads.
+
+Some runs are never deleted this way, and do not count towards the 20:
+
+- **a run you have named.** Renaming a run is how you keep it;
+- **a run a saved model came from;**
+- **a run that is still queued or running.**
+
+To change the number, edit **Keep latest N unnamed runs** under the runs in the outline. A lower number takes effect when the next run finishes.
+
+A run keeps its number when older runs are deleted, and a new run is numbered after the newest.
 
 ## When a deletion is refused
 
@@ -35,3 +49,7 @@ A version is in use when:
 - **another version is derived from it**, for example by excluding samples or changing a column's role. Delete the derived version first.
 
 A run that is still queued or running cannot be deleted either. Cancel it, or let it finish, first.
+
+A run a saved model came from cannot be deleted while the model exists. The message names the model, for example:
+
+> this run cannot be deleted: saved model 'pls 5 lv' came from it. Delete the model first.
