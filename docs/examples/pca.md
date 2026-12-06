@@ -27,7 +27,7 @@ imported yet. The preview states what it detected, and you can correct each part
 - samples in rows;
 - 100 spectral columns, read as a wavelength axis from the header;
 - `moisture`, `fat` and `protein` as targets;
-- `fat_class` as metadata.
+- `fat_class` as a class column.
 
 ![The import preview](../images/screens/ex-import.png)
 
