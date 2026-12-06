@@ -596,8 +596,25 @@
       "notes": "Found on #474: e2e (windows-latest) failed 4 of 136 tests. Three were EBUSY unlinking a temporary project's project.db in cleanup; one was walkthrough.spec.ts:699 counting runs before the outline drew them. api._switch_to now calls db.dispose_all() before opening the new project. The walkthrough test waits for the second run row. Still to do: the Windows evidence, from #474's matrix once this is on dev."
     },
     {
-      "id": "phase-8-exit-run",
+      "id": "keyboard-test-race",
       "priority": 32,
+      "area": "frontend",
+      "issue": 477,
+      "title": "The keyboard-only accessibility test waits for its own run",
+      "depends_on": [
+        "accessibility"
+      ],
+      "user_visible_behavior": "None; a test fix.",
+      "verification": [
+        "pnpm exec playwright test e2e/accessibility.spec.ts --repeat-each 3 - passes"
+      ],
+      "status": "passing",
+      "evidence": "2026-12-06, fix/477_keyboard-test-race. pnpm exec playwright test e2e/accessibility.spec.ts --repeat-each 3: 9 passed (2.0m). Two earlier attempts on this branch failed 3 of 3. The first waited on the Run notices region, which stays empty while the canvas is in front. The second showed the 80-press Tab loop stopping on pca_c before the new node; it now ends on the added node.",
+      "notes": "The test finds the added node by id, as the one not on the canvas before. It waits for that node's data-state=complete, tabs up to 400 times, and asserts the focus is on that node before pressing Enter."
+    },
+    {
+      "id": "phase-8-exit-run",
+      "priority": 33,
       "area": "release",
       "issue": 424,
       "title": "Phase 8 exit run",
@@ -630,7 +647,8 @@
         "design-questions",
         "docs-phase-8",
         "ir-axis-direction",
-        "release-old-project"
+        "release-old-project",
+        "keyboard-test-race"
       ],
       "user_visible_behavior": "None directly; the phase's exit criterion is demonstrated and v1.4.0 is released.",
       "verification": [
@@ -643,7 +661,7 @@
     },
     {
       "id": "signed-packages",
-      "priority": 33,
+      "priority": 34,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",
