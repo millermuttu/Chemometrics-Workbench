@@ -2,7 +2,7 @@
 
 Compact state for the next session. **Overwrite this file at the end of every session** — it is a snapshot, not a log. Read it first, then `feature_list.json`, `git log` on `dev`, and the open issues.
 
-**Updated:** 2026-12-06 (after #481, on dev since v1.4.0)
+**Updated:** 2026-12-06 (after #481 and #483, on dev since v1.4.0; #485 in PR #486)
 
 ---
 
@@ -27,6 +27,10 @@ Every `feature_list.json` entry is `passing` except #339, signed packages, which
 - `executor.delete_runs` is the one delete path for runs; the endpoint and `prune_runs` both use it.
 - The keep-runs field has no e2e test. Its API is tested.
 - This is unreleased: the next dev-into-main merge carries it, and the e2e matrix runs only then.
+
+**#483 (PR #484, merged 2026-12-06), also ad hoc:** Dataset view stages role changes; "Create version (N role changes)" writes one version with all of them, Discard drops them. Frontend only (`stageRole` in `DatasetView.tsx`); the roles endpoint already took several. Entry `batch-roles`, `passing`.
+
+**#485 (PR #486, open, awaiting CI and the maintainer's merge):** an autouse fixture in `tests/conftest.py` gives every test its own `CHEMOMETRICS_CONFIG_HOME`. Before it, tests registered their temporary projects in the real `~/.config/chemometrics-workbench/projects.json` (15,377 entries on the maintainer's machine, cleaned by hand to the two real projects on 2026-12-06). Entry `test-config-home`, `passing` on its branch.
 
 **No next phase is opened.** `PROPOSAL.md` §16 holds the roadmap. Opening a phase is the maintainer's call.
 
@@ -137,4 +141,5 @@ which is the number #176 is judged by.
 
 ## Next action
 
-1. When the maintainer opens Phase 9: archive `feature_list.json` into `docs/phase-8/`, write the new list from its issues and decisions, update CLAUDE.md, add the phase to `PROPOSAL.md` §16, and republish the proposal artifact.
+1. Merge PR #486 once CI is green, if the maintainer approves, and delete `fix/485_test-config-home`.
+2. When the maintainer opens Phase 9: archive `feature_list.json` into `docs/phase-8/`, write the new list from its issues and decisions, update CLAUDE.md, add the phase to `PROPOSAL.md` §16, and republish the proposal artifact.
