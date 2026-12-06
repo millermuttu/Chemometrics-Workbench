@@ -80,7 +80,11 @@ export function TabStrip({
   );
 
   return (
-    <div className="tabs" ref={stripRef} style={{ position: "relative" }} role="tablist">
+    <div className="tabs" ref={stripRef} style={{ position: "relative" }}>
+      {/* #421: the tablist holds tabs only; each tab's close button sits
+          beside its tab, not inside it, and the overflow and split controls
+          are outside the list. */}
+      <div role="tablist" aria-label="Open tabs" style={{ display: "flex", alignItems: "stretch", minWidth: 0 }}>
       {tabs.map((tab, index) => {
         const KindIcon = KIND_ICONS[tab.kind];
         return (
@@ -95,25 +99,46 @@ export function TabStrip({
               dragFrom.current = null;
             }}
             className={`tab${tab.id === activeId ? " act" : ""}${tab.transient ? " tr" : ""}`}
-            role="tab"
-            aria-selected={tab.id === activeId}
+            role="presentation"
             onClick={() => onActivate(tab.id)}
             onDoubleClick={() => onPin(tab.id)}
           >
-            <KindIcon />
-            <span>{tab.title}</span>
-            {progress && progress.tabId === tab.id ? (
-              <span
-                className="prog"
-                data-testid="tab-progress"
-                style={{ width: 34, height: 3, marginLeft: 2 }}
-              >
-                <i style={{ width: `${Math.round(progress.value * 100)}%` }} />
-              </span>
-            ) : null}
+            <span
+              role="tab"
+              aria-selected={tab.id === activeId}
+              tabIndex={tab.id === activeId ? 0 : -1}
+              aria-keyshortcuts="Delete Alt+W"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" || event.key === " ") {
+                  event.preventDefault();
+                  onActivate(tab.id);
+                } else if (event.key === "Delete") {
+                  event.preventDefault();
+                  onClose(tab.id);
+                }
+              }}
+              style={{ display: "flex", alignItems: "center", gap: 7 }}
+            >
+              <KindIcon />
+              <span>{tab.title}</span>
+              {progress && progress.tabId === tab.id ? (
+                <span
+                  className="prog"
+                  data-testid="tab-progress"
+                  style={{ width: 34, height: 3, marginLeft: 2 }}
+                >
+                  <i style={{ width: `${Math.round(progress.value * 100)}%` }} />
+                </span>
+              ) : null}
+            </span>
+            {/* The mouse's close. A tablist may hold only tabs, so it is
+                hidden from assistive technology and out of the tab order;
+                from the keyboard, Delete on the tab or Alt+W closes it. */}
             <button
               className="tabx"
-              aria-label={`Close ${tab.title}`}
+              aria-hidden="true"
+              tabIndex={-1}
+              title={`Close ${tab.title}`}
               onClick={(event) => {
                 event.stopPropagation();
                 onClose(tab.id);
@@ -124,6 +149,7 @@ export function TabStrip({
           </div>
         );
       })}
+      </div>
 
       {hidden.length > 0 ? (
         <button

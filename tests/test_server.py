@@ -393,7 +393,7 @@ def test_a_step_is_validated_against_the_model_that_will_enforce_it(client: Test
         "/api/steps/validate", json={**good, "window_length": 10}, headers=AUTH
     ).json()
     assert even["valid"] is False
-    assert even["errors"][0]["message"] == "window_length must be odd"
+    assert even["errors"][0]["message"] == "window_length must be odd, and 10 is even: use 9 or 11."
 
 
 # --------------------------------------------------------------------------
@@ -1109,6 +1109,7 @@ def test_the_history_lists_every_run_newest_first_and_each_one_opens(
     # A row is a summary, not the record: no snapshot, no splits, no environment.
     assert set(history[0]) == {
         "experiment_id",
+        "name",
         "status",
         "started_at",
         "finished_at",

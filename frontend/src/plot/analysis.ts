@@ -18,23 +18,49 @@ import type { PlotTheme } from "./theme";
  * not deciding.
  */
 
-export function scoresTrace(pca: PcaPayload, x: number, y: number, theme: PlotTheme) {
-  return {
+/** The scores as legend entries (#436).
+ *
+ * A classifier's samples are one trace per class, in the data palette, and a
+ * sample beyond the served T² limit keeps its class colour with a --stale
+ * outline: the class is what a classification reader looks for first, and
+ * an outlier is a warning on a sample rather than a class of its own. Any
+ * other model's samples split into within and beyond the limit, the beyond
+ * ones in --stale, an outlier being a warning and not a data series. */
+export function scoresTraces(pca: PcaPayload, x: number, y: number, theme: PlotTheme) {
+  const { hotelling_t2: t2, hotelling_t2_limit: limit } = pca.diagnostics;
+  const beyond = (row: number) => t2[row] > limit;
+  const group = (name: string, rows: number[], colour: string, outline: boolean) => ({
     type: "scattergl",
     mode: "markers",
-    x: pca.scores.map((row) => row[x]),
-    y: pca.scores.map((row) => row[y]),
-    text: pca.samples.map((sample) => sample.sample_id),
+    name,
+    x: rows.map((row) => pca.scores[row][x]),
+    y: rows.map((row) => pca.scores[row][y]),
+    text: rows.map((row) => pca.samples[row].sample_id),
     marker: {
       size: 5,
-      color: pca.diagnostics.hotelling_t2.map((value) =>
-        // Beyond the limit the server sent, a sample is drawn in --stale: an
-        // outlier is a warning, not a data series.
-        value > pca.diagnostics.hotelling_t2_limit ? theme.stale : theme.series[0],
-      ),
+      color: colour,
+      line: outline
+        ? { width: rows.map((row) => (beyond(row) ? 1.5 : 0)), color: theme.stale }
+        : { width: 0 },
     },
-    hovertemplate: "%{text}<br>%{x:.3f} · %{y:.3f}<extra></extra>",
-  };
+    hovertemplate: `%{text} · ${name}<br>%{x:.3f} · %{y:.3f}<extra></extra>`,
+  });
+  const rows = pca.scores.map((_, row) => row);
+  const observed = pca.classification?.observed_class;
+  if (pca.classification && observed) {
+    return pca.classification.classes.map((name, code) =>
+      group(
+        name,
+        rows.filter((row) => observed[row] === code),
+        theme.series[code % theme.series.length],
+        true,
+      ),
+    );
+  }
+  return [
+    group("within T² limit", rows.filter((row) => !beyond(row)), theme.series[0], false),
+    group("beyond T² limit", rows.filter(beyond), theme.stale, false),
+  ].filter((trace) => trace.x.length > 0);
 }
 
 /** The Hotelling T² ellipse, drawn from the limit and the eigenvalues in the
@@ -353,6 +379,41 @@ export function influenceTraces(pca: PcaPayload, theme: PlotTheme) {
   ];
 }
 
+/** A ring over each point whose sample is in `samples` (#435): the samples
+ * ticked in Flagged samples, or the one under the pointer, found by the
+ * sample id every marker trace carries as its text. Drawn as its own trace so
+ * the points keep their flag colour underneath. */
+export function markedTrace(
+  traces: ReturnType<typeof influenceTraces>,
+  samples: Set<string>,
+  name: string,
+  colour: string,
+) {
+  const x: number[] = [];
+  const y: number[] = [];
+  const text: string[] = [];
+  for (const trace of traces as { mode?: string; x: number[]; y: number[]; text?: string[] }[]) {
+    if (trace.mode !== "markers" || !trace.text) continue;
+    trace.text.forEach((id, point) => {
+      if (!samples.has(id)) return;
+      x.push(trace.x[point]);
+      y.push(trace.y[point]);
+      text.push(id);
+    });
+  }
+  return {
+    type: "scattergl",
+    mode: "markers",
+    name,
+    x,
+    y,
+    text,
+    marker: { size: 12, color: "rgba(0,0,0,0)", line: { width: 2, color: colour } },
+    hoverinfo: "skip",
+    showlegend: false,
+  };
+}
+
 /** Leverage against studentised residual (outliers.md sections 2 and 3), for a
  * regression: the limit on each, and every sample named on hover. */
 export function leverageTraces(pca: PcaPayload, theme: PlotTheme) {
@@ -584,4 +645,21 @@ function classwiseInfluenceTraces(
       };
     }),
   ];
+}
+
+/** The outlier block, if it is the one for this result (#442).
+ *
+ * The block comes from its own request, so after an exclusion the tab can
+ * hold the new result and the old block for a moment: rows that no longer
+ * line up, and a flag past the last sample. That pair is not drawn. */
+export function outliersFor(
+  pca: PcaPayload,
+  block: PcaPayload["outliers"],
+): PcaPayload["outliers"] {
+  if (!block) return undefined;
+  const n = pca.samples.length;
+  const rows = block.leverage ?? block.robust_distance ?? block.classwise?.t2;
+  if (rows && rows.length !== n) return undefined;
+  if (block.flags.some((flag) => flag.index >= n)) return undefined;
+  return block;
 }

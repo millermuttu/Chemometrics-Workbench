@@ -22,8 +22,9 @@ const HEADER = 17;
 const PORT: React.CSSProperties = {
   width: 7,
   height: 7,
+  // #438: visible against the surface in both themes.
   background: "var(--surface)",
-  border: "1px solid var(--rule)",
+  border: "1.5px solid var(--ink3)",
 };
 
 function frame(state: NodeData["state"]): React.CSSProperties {
@@ -172,7 +173,12 @@ export function NodeCard({ data, selected }: NodeProps) {
           {node.footer}
         </div>
       ) : null}
-      <Handle type="source" position={Position.Right} style={PORT} />
+      <Handle
+        type="source"
+        position={Position.Right}
+        style={PORT}
+        title="Drag from here to branch: drop on empty canvas to add a step"
+      />
     </div>
   );
 }

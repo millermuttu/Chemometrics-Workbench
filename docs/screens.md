@@ -11,8 +11,11 @@ The window has three regions around a tabbed document area:
 - **Inspector**, on the right, shows whatever is selected: a node's parameters, a model's metrics,
   and the provenance record.
 
-The **status bar** at the bottom shows the running job, its progress and **Cancel**. The theme
-switch offers **Light** and **Dark**.
+The **header** holds the project menu, which switches, creates and opens projects (see
+[Create, open and switch projects](how-to/projects.md)), and the theme switch: a moon in the light
+theme and a sun in the dark. Press **?** for the [keyboard shortcuts](how-to/shortcuts.md).
+
+The **status bar** at the bottom shows the running job, its progress and **Cancel**.
 
 ## Pipeline canvas
 

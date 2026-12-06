@@ -84,6 +84,12 @@ describe("the drawn spectra", () => {
     expect(String(first.hovertemplate)).toContain(source.traces[0].sample_id);
   });
 
+  it("draws unselected lines stronger on a dark surface (#437)", () => {
+    const [light] = spectraTraces(source, theme, { selected: [] });
+    const [dark] = spectraTraces(source, theme, { selected: [], dark: true });
+    expect(dark.opacity).toBeGreaterThan(light.opacity);
+  });
+
   it("keeps every processed node's payload the same shape", () => {
     for (const [node, payload] of Object.entries(spectra)) {
       expect(payload.axis.values.length, node).toBe(payload.decimation.variables_kept);

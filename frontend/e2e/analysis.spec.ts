@@ -30,7 +30,7 @@ test("the axes carry their components and the loadings axis its real unit", asyn
   await openResults(page);
   await expect(page.getByTestId("scores-plot")).toContainText("PC 1 (68.9%)");
   await expect(page.getByTestId("scores-plot")).toContainText("PC 2 (28.4%)");
-  await expect(page.getByTestId("loadings-plot")).toContainText("wavelength_nm (nm)");
+  await expect(page.getByTestId("loadings-plot")).toContainText("Wavelength (nm)");
 
   await page.getByLabel("Scores y axis").selectOption("2");
   await expect(page.getByTestId("scores-plot")).toContainText("PC 3 (1.6%)");
@@ -159,6 +159,44 @@ test("a decomposition tab is unchanged, and shows none of the regression panels"
   ]) {
     await expect(page.getByRole("region", { name: panel })).toHaveCount(0);
   }
+});
+
+test("a PLS-DA's scores are coloured by class with a legend, and CV confusion opens first (#436)", async ({
+  page,
+}) => {
+  // Read-only. The seeded PLS-DA is on fat_class: two classes.
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS-DA 5 LV/ }).first().dblclick();
+  const served = await (
+    await page.request.get("/api/results/plsda_d", { headers: { Authorization: "Bearer e2e-token" } })
+  ).json();
+  const classes = served.classification.classes as string[];
+
+  const scores = page.getByTestId("scores-plot");
+  await expect(scores.locator(".legend")).toBeVisible();
+  for (const name of classes) {
+    await expect(scores.locator(".legend .traces", { hasText: new RegExp(`^${name}$`) })).toHaveCount(1);
+  }
+  // Every sample is in exactly one class's trace.
+  const drawn = await scores.evaluate((element) =>
+    (element as unknown as { data: { name?: string; text?: string[] }[] }).data
+      .filter((trace) => trace.text)
+      .map((trace) => ({ name: trace.name, n: trace.text!.length })),
+  );
+  expect(drawn.map((trace) => trace.name)).toEqual(classes);
+  expect(drawn.reduce((total, trace) => total + trace.n, 0)).toBe(served.samples.length);
+
+  const loadings = page.getByTestId("loadings-plot");
+  await expect(loadings.locator(".legend .traces")).toHaveCount(2);
+
+  // The cross-validated table is where the panel opens, unscrolled.
+  const panel = page.getByTestId("confusion-matrix");
+  const table = page.getByTestId("confusion-cross_validation");
+  await expect(table).toBeInViewport();
+  const [inside, outer] = [(await table.boundingBox())!, (await panel.boundingBox())!];
+  expect(inside.y + inside.height).toBeLessThanOrEqual(outer.y + outer.height + 1);
+  expect(await panel.evaluate((element) => element.scrollTop)).toBe(0);
 });
 
 test("a classification tab tallies its classes, and is read by accuracy", async ({ page }) => {
@@ -545,7 +583,50 @@ test("an outlier row flags samples by rule, and hovering one names it", async ({
 
   // A flag asks for a look: the row opens the sample's contributions.
   await page.getByTestId("flag-row").first().click();
-  await expect(page.getByTestId("flag-row").first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("flag-row").first().getByRole("button")).toHaveAttribute("aria-pressed", "true");
+});
+
+test("ticking flagged samples leaves the rows in place and rings them in both plots (#435)", async ({
+  page,
+}) => {
+  // Read-only: nothing is excluded.
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  const row = page.getByTestId("outliers-row");
+  await row.scrollIntoViewIfNeeded();
+  const flagRows = page.getByTestId("flag-row");
+  await expect.poll(() => flagRows.count()).toBeGreaterThan(2);
+  const exclude = row.getByRole("button", { name: /and rerun$/ });
+  await expect(exclude).toBeDisabled();
+
+  // Measured once, before any tick: the audit's second click landed between
+  // rows because the first one pushed them down.
+  const boxes = [];
+  for (let n = 0; n < 3; n += 1) {
+    boxes.push((await flagRows.nth(n).getByRole("checkbox").boundingBox())!);
+  }
+  for (const box of boxes) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  for (let n = 0; n < 3; n += 1) await expect(flagRows.nth(n).getByRole("checkbox")).toBeChecked();
+  await expect(exclude).toHaveText("Exclude 3 and rerun");
+  await expect(exclude).toBeEnabled();
+
+  const ids = await Promise.all(
+    [0, 1, 2].map(async (n) => (await flagRows.nth(n).locator("td").nth(1).innerText()).trim()),
+  );
+  const ringed = (plot: string, name: string) =>
+    page.getByTestId(plot).evaluate((element, trace) => {
+      const data = (element as unknown as { data: { name?: string; text?: string[] }[] }).data;
+      return [...(data.find((t) => t.name === trace)?.text ?? [])].sort();
+    }, name);
+  for (const plot of ["influence-plot", "leverage-plot"]) {
+    await expect.poll(() => ringed(plot, "Ticked")).toEqual([...ids].sort());
+  }
+
+  // Hovering a row rings its point too.
+  await flagRows.nth(3).hover();
+  const hovered = (await flagRows.nth(3).locator("td").nth(1).innerText()).trim();
+  await expect.poll(() => ringed("influence-plot", "Hovered")).toEqual([hovered]);
 });
 
 test("a PLS-DA is diagnosed class by class, its flags most rules first", async ({ page }) => {
@@ -704,11 +785,15 @@ test("a permutation test runs as a job and places the PLS in its null", async ({
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
   await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  // #440: before it runs, a sentence rather than empty axes.
+  await expect(page.getByTestId("permutation-empty")).toBeVisible();
+  await expect(page.getByTestId("permutation-plot")).toBeHidden();
   await page.getByLabel("Permutations").fill("20");
   await page.getByRole("button", { name: "Run permutation test" }).click();
   await expect(page.getByText("p = 0.0476 · 20 permutations · seed 0")).toBeVisible({
     timeout: 150_000,
   });
+  await expect(page.getByTestId("permutation-empty")).toHaveCount(0);
   await expect
     .poll(() =>
       page.evaluate(() => {
@@ -863,4 +948,214 @@ test("CARS runs seeded on the PLS's folds, is applied, and the pipeline warns of
       ).status(),
     ).toBe(200);
   }
+});
+
+/** What a plot has drawn: its traces' point counts and its paper colour. A
+ * plot left blank by a stale render has data but no `_fullData` (#428). */
+async function drawn(page: Page, testId: string) {
+  return page.evaluate((id) => {
+    const plot = document.querySelector(`[data-testid=${id}]`) as HTMLElement & {
+      _fullData?: { x?: ArrayLike<number> }[];
+      _fullLayout?: { paper_bgcolor?: string };
+    };
+    return {
+      points: (plot._fullData ?? []).map((trace) => trace.x?.length ?? 0),
+      paper: plot._fullLayout?.paper_bgcolor ?? "",
+    };
+  }, testId);
+}
+
+const PLOTS = ["scores-plot", "loadings-plot", "vip-plot", "predicted-plot", "rmsecv-plot"];
+
+test("an open tab's plots take a theme change without a remount (#428)", async ({ page }) => {
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  await expect(page.getByTestId("scores-plot")).toBeVisible();
+  const light = await drawn(page, "scores-plot");
+
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  const surface = await page.evaluate(() =>
+    getComputedStyle(document.querySelector(".app") as HTMLElement)
+      .getPropertyValue("--surface")
+      .trim(),
+  );
+  for (const id of PLOTS) {
+    await expect.poll(async () => (await drawn(page, id)).paper, { message: id }).not.toBe(light.paper);
+  }
+  // Plotly normalises the colour, so compare through the browser's own parser.
+  const parsed = await page.evaluate((colour) => {
+    const probe = document.createElement("div");
+    probe.style.color = colour;
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  }, surface);
+  const paper = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    const plot = document.querySelector("[data-testid=scores-plot]") as HTMLElement & {
+      _fullLayout?: { paper_bgcolor?: string };
+    };
+    probe.style.color = plot._fullLayout?.paper_bgcolor ?? "";
+    document.body.append(probe);
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  expect(paper).toBe(parsed);
+});
+
+/** Each plot's WebGL context, lost or not. A lost one draws nothing: the axes
+ * stay, the traces go - which is what #428 looked like. */
+async function lostContexts(page: Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("[data-testid$=-plot]")].flatMap((plot) => {
+      const canvas = plot.querySelector(".gl-container canvas") as HTMLCanvasElement | null;
+      const gl = canvas?.getContext("webgl") as WebGLRenderingContext | null | undefined;
+      return gl?.isContextLost() ? [plot.getAttribute("data-testid")] : [];
+    }),
+  );
+}
+
+test("an open tab's plots survive repeated Apply and re-run (#428)", async ({ page }) => {
+  test.setTimeout(180_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  try {
+    await page.goto("/?token=e2e-token");
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    // A second results tab first, as the audit had: its plots count towards
+    // the browser's WebGL limit too.
+    await outline.getByRole("button", { name: /PCA 5 PC/ }).first().dblclick();
+    await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+    await expect(page.getByTestId("scores-plot")).toBeVisible();
+
+    // Mark each plot's WebGL canvas. A redraw that keeps its canvas keeps its
+    // context; one that replaces it spends a new context, and past the
+    // browser's limit an older live plot loses its own. Whether that eviction
+    // lands on a visible plot depends on garbage collection, so the canvas is
+    // what is asserted, and the lost-context check below is the symptom.
+    await expect.poll(() => page.locator("[data-testid$=-plot] .gl-container canvas").count()).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      for (const canvas of document.querySelectorAll<HTMLCanvasElement>("[data-testid$=-plot] .gl-container canvas")) {
+        canvas.dataset.kept = "yes";
+      }
+    });
+
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    for (const count of ["4", "3", "4"]) {
+      await inspector.getByLabel("N Components").fill(count);
+      await inspector.getByRole("button", { name: "Apply and re-run" }).click();
+      await expect(page.getByTestId("analysis-header")).toContainText(`${count} components`, {
+        timeout: 60_000,
+      });
+      // The curve's chosen line moves to the fitted count, so it says the tab
+      // has redrawn with this run, not only that the header has. (The curve
+      // itself keeps its range since #439.)
+      await expect
+        .poll(
+          () =>
+            page.getByTestId("rmsecv-plot").evaluate(
+              (element) => (element as unknown as { layout: { shapes: { x0: number }[] } }).layout.shapes[0]?.x0,
+            ),
+          { timeout: 15_000 },
+        )
+        .toBe(Number(count));
+    }
+    for (const id of PLOTS) {
+      await expect
+        .poll(async () => (await drawn(page, id)).points.some((points) => points > 0), {
+          message: id,
+          timeout: 15_000,
+        })
+        .toBe(true);
+    }
+    const replaced = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-testid$=-plot]")].flatMap((plot) => {
+        const canvas = plot.querySelector<HTMLCanvasElement>(".gl-container canvas");
+        return canvas && canvas.dataset.kept !== "yes" ? [plot.getAttribute("data-testid")] : [];
+      }),
+    );
+    expect(replaced).toEqual([]);
+    expect(await lostContexts(page)).toEqual([]);
+    expect((await drawn(page, "vip-plot")).points[0]).toBe(100);
+  } finally {
+    expect(
+      (
+        await page.request.put("/api/pipelines/current", {
+          headers: { ...auth, "Content-Type": "application/json" },
+          data: { nodes: original },
+        })
+      ).status(),
+    ).toBe(200);
+  }
+});
+
+test("an Apply renames the tab, the header and the inspector, and Save model takes the new name (#430)", async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  let saved: string | undefined;
+  try {
+    await page.goto("/?token=e2e-token");
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+    await expect(page.getByRole("tab", { name: /PLS 5 LV/ })).toBeVisible();
+
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    await inspector.getByLabel("N Components").fill("4");
+    await inspector.getByRole("button", { name: "Apply and re-run" }).click();
+    await expect(page.getByTestId("analysis-header")).toContainText("4 components", { timeout: 60_000 });
+
+    const label = /^PLS 4 LV · /;
+    await expect(outline.getByRole("button", { name: label }).first()).toBeVisible();
+    await expect(page.getByRole("tab", { name: label })).toBeVisible();
+    await expect(page.getByTestId("analysis-header")).toContainText("PLS 4 LV · ");
+    await expect(inspector).toContainText("PLS 4 LV · ");
+    await expect(page.getByRole("tab", { name: /PLS 5 LV/ })).toHaveCount(0);
+
+    // The name offered, and so the one registered, is the node's as it is now.
+    const name = await page.getByTestId("model-name").inputValue();
+    expect(name).toMatch(label);
+    await page.getByTestId("save-model").click();
+    await expect(outline.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).last()).toBeVisible();
+    // #451: the registry is polled, as the save and this read can cross.
+    await expect
+      .poll(async () => {
+        const models = (await (await page.request.get("/api/models", { headers: auth })).json()) as {
+          model_id: string;
+          name: string;
+        }[];
+        saved = models.find((model) => model.name === name)?.model_id;
+        return saved;
+      })
+      .toBeDefined();
+  } finally {
+    if (saved) await page.request.delete(`/api/models/${saved}`, { headers: auth });
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
+});
+
+test("two steps that read alike are numbered in the outline and on the canvas (#430)", async ({ page }) => {
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  // #451: the outline is read once it has drawn, not as the page opens.
+  await expect(outline.getByRole("button", { name: /^Mean centre 2/ }).first()).toBeVisible();
+  // The seeded pipeline centres on several branches: each label is used once.
+  const names = (await outline.locator(".srow").allInnerTexts())
+    .map((text) => text.split("\n")[0].trim())
+    .filter((text) => text.startsWith("Mean centre"));
+  expect(names.length).toBeGreaterThan(1);
+  expect(new Set(names).size).toBe(names.length);
+  expect(names.slice(0, 2)).toEqual(["Mean centre", "Mean centre 2"]);
+  await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+  await expect(page.locator(".react-flow__node", { hasText: "Mean centre 2" })).toHaveCount(1);
 });

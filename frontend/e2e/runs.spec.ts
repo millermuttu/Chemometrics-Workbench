@@ -37,17 +37,22 @@ test("a node that has never been run says so, rather than loading forever", asyn
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
 
+  // #431: not having run is the normal state of a new node, so it is neutral -
+  // no alert, the node named, and a way to run.
   await outline.getByRole("button", { name: /PCA 5 PC/ }).first().dblclick();
-  const results = page.getByTestId("cannot-load");
+  const results = page.getByTestId("not-run");
   await expect(results).toBeVisible();
-  await expect(results).toContainText("Nothing to show yet");
-  await expect(results).toContainText("has no fitted result yet");
+  await expect(results).toContainText("PCA 5 PC");
+  await expect(results).toContainText("has not run yet");
+  await expect(results.getByRole("button", { name: "Run to compute PCA 5 PC" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Loading results…")).toHaveCount(0);
 
   await outline.getByRole("button", { name: /^SNV/ }).first().dblclick();
-  const spectra = page.getByTestId("cannot-load");
+  const spectra = page.getByTestId("not-run");
   await expect(spectra).toBeVisible();
-  await expect(spectra).toContainText("has no result yet");
+  await expect(spectra).toContainText("SNV");
+  await expect(page.getByRole("alert")).toHaveCount(0);
   await expect(page.getByText("Loading spectra…")).toHaveCount(0);
 });
 
@@ -58,7 +63,10 @@ test("a run shows in all three places, and cancelling stops it", async ({ page }
   // `.status` is the run status bar; a second role="status" carries the stale
   // banner, and DOM order puts that one first.
   const status = page.locator(".status");
-  await page.getByRole("button", { name: "Run pipeline" }).click();
+  // #416: started and cancelled from the keyboard; the buttons share the
+  // handlers. The canvas has focus, not a field, so the keys are the shell's.
+  await page.locator(".react-flow__pane").click();
+  await page.keyboard.press("ControlOrMeta+Enter");
 
   // Watched while the run is on, not demanded at an instant. Each of these is
   // present for as long as the thing it describes lasts, which is a fraction
@@ -97,7 +105,7 @@ test("a run shows in all three places, and cancelling stops it", async ({ page }
   expect(sawRunningNode, `a node showed as running - ${observed}`).toBe(true);
   expect(cancellable, `the run was still on to be cancelled - ${observed}`).toBe(true);
 
-  await status.getByRole("button", { name: "Cancel" }).click();
+  await page.keyboard.press("Escape");
   await expect(status).toContainText("Cancelled");
 
   // Cancelled means stopped: the bar does not move on afterwards, and the tab
@@ -129,6 +137,15 @@ test("the failure names its cause, marks the node, and shows no trace", async ({
   await expect(failure).toContainText(/components were asked of a matrix of rank \d+/);
   await expect(failure).not.toContainText("Traceback");
   await expect(page.locator(".status")).toContainText(/rank \d+/);
+
+  // #417: no tab was on the pipeline, so the corner says so too, names the
+  // node, and stays: a failure is dismissed, not timed out.
+  const notice = page.getByTestId("run-notice");
+  await expect(notice).toContainText(/^Run \d+ failed at node pca_e: \d+ components were asked/);
+  await page.waitForTimeout(9_000);
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
 
   // --fail is semantic and separate from the data palette on purpose: a
   // failing thing must never read as a red spectrum.
@@ -197,7 +214,15 @@ test("a train/test split runs, and its PLS reports on the held-out set", async (
   await expect(inspector.getByLabel("Test Size")).toHaveValue("0.25");
 
   await page.getByRole("button", { name: "Run pipeline" }).click();
-  await expect(page.locator(".status")).toContainText("Done", { timeout: 150_000 });
+  // #417: away to another tab while it runs, and the corner says it ended.
+  await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
+  const notice = page.getByTestId("run-notice");
+  await expect(notice).toContainText(/^Run \d+ finished/, { timeout: 150_000 });
+  await expect(page.locator(".status")).toContainText("Done");
+  // A notice opens its run; a finished run's then goes by itself.
+  await notice.getByRole("button", { name: /finished/ }).click();
+  await expect(page.getByTestId("experiment-view")).toBeVisible();
+  await expect(notice).toHaveCount(0);
 
   await outline.getByRole("button", { name: /PLS 5 LV/ }).first().dblclick();
   // 3,000 synthetic samples: the model is fitted on all of them (#330), and
@@ -344,6 +369,48 @@ test("two runs compare step by step, and the differing node is named", async ({ 
   await expect(view).toContainText("What each scored");
 });
 
+test("runs are named, not timed, and a two-estimator run scores each node apart (#434)", async ({
+  page,
+}) => {
+  // Two runs back to back - usually inside one minute, which read as two
+  // identical timestamps - of a pipeline with more than one estimator.
+  await page.goto("/?token=e2e-token");
+  const status = page.locator(".status");
+  for (let run = 0; run < 2; run += 1) {
+    await page.getByRole("button", { name: "Run pipeline" }).click();
+    await expect(status).toContainText("Done", { timeout: 120_000 });
+  }
+  const served = (await (
+    await page.request.get("/api/experiments", { headers: { Authorization: "Bearer e2e-token" } })
+  ).json()) as { experiment_id: string; name: string | null }[];
+  const total = served.length;
+  const newest = served[0].name || `Run ${total}`;
+  const previous = served[1].name || `Run ${total - 1}`;
+
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await outline.getByRole("button", { name: new RegExp(`^${newest}\\b`) }).first().dblclick();
+  const record = page.getByTestId("experiment-view");
+  await expect(record).toBeVisible();
+  // Each estimator's scores under its own label.
+  const scored = record.getByTestId("run-scored-node");
+  await expect.poll(() => scored.count()).toBeGreaterThan(1);
+  await expect(scored.filter({ hasText: /PCA/ }).first()).toBeVisible();
+
+  // The options name the runs, with their figure and the time to the second.
+  const picker = page.getByTestId("compare-with");
+  const option = picker.locator("option", { hasText: new RegExp(`^${previous} · `) });
+  await expect(option).toHaveCount(1);
+  await expect(option).toHaveText(/\d{2}:\d{2}:\d{2}$/);
+  await picker.selectOption({ value: served[1].experiment_id });
+
+  const view = page.getByTestId("lineage-view");
+  await expect(view).toContainText(`${newest} (`);
+  await expect(view).toContainText(`against ${previous} (`);
+  await expect(view.locator("th", { hasText: newest }).first()).toBeVisible();
+  await expect(view.locator("th", { hasText: previous }).first()).toBeVisible();
+  await expect.poll(() => view.getByTestId("lineage-scores-node").count()).toBeGreaterThan(1);
+});
+
 test("a model saved from the analysis tab appears in the outline", async ({ page }) => {
   // #219. The project has a fitted PLS by now - the tests above ran one under
   // a train/test split and added a second on a foldable chain - so this saves
@@ -387,4 +454,44 @@ test("a model saved from the analysis tab appears in the outline", async ({ page
   });
   expect(served.map((model) => model.name)).toEqual(["Fat, mean centre only"]);
   expect(served[0].artifact_path).toMatch(/^models\/.+\.cwmodel$/);
+});
+
+test("a node that has not run is run from its own tab, which fills in by itself (#431)", async ({
+  page,
+}) => {
+  // After the file's other runs, so a new node is the one thing not computed.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes as { id: string; type: string; inputs: string[] }[];
+  const source = original.find((node) => node.type === "source")!;
+  try {
+    const saved = await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: {
+        nodes: [
+          ...original,
+          { id: "pca_new", type: "estimator", inputs: [source.id], spec: { kind: "pca", n_components: 3 } },
+        ],
+      },
+    });
+    expect(saved.status()).toBe(200);
+    await page.reload();
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await outline.getByRole("button", { name: /PCA 3 PC/ }).first().dblclick();
+    const waiting = page.getByTestId("not-run");
+    await expect(waiting).toContainText("PCA 3 PC has not run yet");
+    await expect(page.getByRole("alert")).toHaveCount(0);
+
+    await waiting.getByRole("button", { name: "Run to compute PCA 3 PC" }).click();
+    // The same tab, never reopened.
+    await expect(page.getByTestId("scores-plot")).toBeVisible({ timeout: 120_000 });
+    await expect(page.getByTestId("not-run")).toHaveCount(0);
+    await expect(page.getByRole("tab", { name: /PCA 3 PC/ })).toHaveCount(1);
+  } finally {
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
 });

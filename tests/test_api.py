@@ -12,6 +12,8 @@ frontend already renders.
 from __future__ import annotations
 
 import json
+import os
+import threading
 import time
 from collections.abc import Iterator
 from itertools import pairwise
@@ -150,12 +152,13 @@ def test_preview_returns_the_readers_detection_in_the_published_shape(
     body = client.post("/api/import/preview", files=upload("tecator_subset.csv")).json()
 
     published = fixture("import_preview")
-    assert set(body) == set(published)
+    # The roles the import will give the columns are added since the contract (#433).
+    assert set(body) == set(published) | {"roles"}
     assert set(body["source"]) == set(published["source"])
     # The axis kind is the one field added since the contract (#336).
     assert set(body["detected"]) == set(published["detected"]) | {"axis_kind"}
     assert set(body["detected"]["axis"]) >= {"kind", "unit", "start", "end", "reconstructed"}
-    assert set(body["head"]) == set(published["head"])
+    assert set(body["head"]) == set(published["head"]) | {"axis"}
 
     assert body["source"]["filename"] == "tecator_subset.csv"
     assert body["source"]["reader"] == "delimited"
@@ -216,6 +219,47 @@ def test_import_writes_the_array_through_the_store_and_records_a_version(
     assert stored.exists()
     assert np.load(stored).dtype == np.float64
     assert read_array(project, version["array_path"]).shape == (8, 12)
+
+
+def test_the_preview_names_each_column_by_the_role_the_import_gives_it(
+    client: TestClient,
+) -> None:
+    """#433: label columns are classes, not targets, and the headers are the axis."""
+    meat = Path(__file__).parent.parent / "docs" / "examples" / "meat.csv"
+    preview = client.post(
+        "/api/import/preview", files={"file": ("meat.csv", meat.read_bytes())}
+    ).json()
+    assert preview["roles"] == {"meat": "class", "supplier": "class"}
+    assert preview["head"]["axis"][0] == pytest.approx(1867.864)
+    assert len(preview["head"]["axis"]) == len(preview["head"]["rows"][0])
+
+    tecator = client.post("/api/import/preview", files=upload("tecator_subset.csv")).json()
+    assert {role for role in tecator["roles"].values()} <= {"target", "class", "group"}
+    assert "target" in tecator["roles"].values()
+
+
+def test_roles_chosen_in_the_preview_are_the_roles_v1_has(client: TestClient) -> None:
+    """#433: a role is set before import, not by deriving a v2 after it."""
+    meat = Path(__file__).parent.parent / "docs" / "examples" / "meat.csv"
+    files = {"file": ("meat.csv", meat.read_bytes())}
+    entry = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"supplier": "group"})}
+    ).json()
+    version = entry["versions"][0]
+    assert version["version"] == 1
+    assert version["column_roles"] == {"supplier": "group"}
+    assert set(version["metadata_columns"]) == {"meat", "supplier"}
+
+    refused = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"meat": "target"})}
+    )
+    assert refused.status_code == 422
+    assert "not a number" in refused.json()["error"]["message"]
+    unknown = client.post(
+        "/api/import", files=files, data={"roles": json.dumps({"colour": "group"})}
+    )
+    assert unknown.status_code == 422
+    assert "no column 'colour'" in unknown.json()["error"]["message"]
 
 
 def test_the_committed_dataset_is_read_back_from_disk_after_a_restart(
@@ -963,6 +1007,41 @@ def test_a_step_below_an_estimator_is_refused_where_it_is_written(client: TestCl
         assert "node 'snv' takes its input from 'pca', which is an estimator" in error["message"]
 
 
+def test_the_source_moves_between_datasets_and_a_missing_column_is_refused_by_name(
+    client: TestClient,
+) -> None:
+    """#429: the Source is pointed at another dataset by writing its version."""
+    first = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    second = client.post("/api/import", files=upload("tecator_subset_eu.csv")).json()
+    bare = client.post("/api/import", files=upload("spectra_whitespace.txt")).json()
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    assert nodes[0]["version_id"] == first["versions"][0]["version_id"]
+    nodes.append(
+        {
+            "id": "pls",
+            "type": "estimator",
+            "inputs": ["source"],
+            "spec": {"kind": "pls", "n_components": 2, "target": "fat"},
+        }
+    )
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+
+    nodes[0]["version_id"] = second["versions"][0]["version_id"]
+    moved = client.put("/api/pipelines/current", json={"nodes": nodes})
+    assert moved.status_code == 200
+    assert moved.json()["nodes"][0]["version_id"] == second["versions"][0]["version_id"]
+
+    nodes[0]["version_id"] = bare["versions"][0]["version_id"]
+    refused = client.put("/api/pipelines/current", json={"nodes": nodes})
+    assert refused.status_code == 422
+    error = refused.json()["error"]
+    assert error["code"] == "invalid_pipeline"
+    assert "no column 'fat', which step 'pls' uses" in error["message"]
+    # Nothing was written: the pipeline is still on the dataset that has it.
+    kept = client.get("/api/pipelines/current").json()["nodes"][0]
+    assert kept["version_id"] == second["versions"][0]["version_id"]
+
+
 # --------------------------------------------------------------------------
 # column roles (#371): a derived version, and the pipeline moved onto it
 # --------------------------------------------------------------------------
@@ -1035,7 +1114,10 @@ def test_a_number_coded_class_is_made_a_class_and_a_classifier_runs_on_it(
         assert time.monotonic() < deadline, status
         time.sleep(0.01)
     assert status["status"] == "succeeded", status
-    assert client.get("/api/results/lda").json()["classification"]["classes"] == ["1", "2"]
+    classification = client.get("/api/results/lda").json()["classification"]
+    assert classification["classes"] == ["1", "2"]
+    # #436: each sample's own class, by code, which Scores colours by.
+    assert classification["observed_class"] == [0, 1, 0, 1, 0, 1, 0, 1]
 
 
 def test_a_class_is_made_a_target_and_an_identifier_ignored(client: TestClient) -> None:
@@ -1283,3 +1365,403 @@ def test_an_mlr_below_a_selection_is_served_and_exported(client: TestClient) -> 
     assert len(payload["regression"]["coefficients"]) == 3 and "sec" in payload["metrics"]
     assert client.get("/api/results/mlr/coefficients").json()["available"]
     assert client.get("/api/results/mlr/export.py").status_code == 200
+
+
+# --------------------------------------------------------------------------
+# deleting and renaming (#414)
+# --------------------------------------------------------------------------
+
+
+def _pca_run(client: TestClient, n_components: int) -> dict[str, Any]:
+    """Point the pipeline's one PCA at `n_components`, run it, and return the run."""
+    nodes = [n for n in client.get("/api/pipelines/current").json()["nodes"] if n["id"] != "pca"]
+    nodes.append(
+        {
+            "id": "pca",
+            "type": "estimator",
+            "inputs": ["source"],
+            "spec": {"kind": "pca", "n_components": n_components},
+        }
+    )
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+    _run_current(client)
+    return dict(client.get("/api/experiments").json()[0])
+
+
+def _results(project: Path) -> set[str]:
+    return {path.name for path in (project / "results").glob("*.json")}
+
+
+def test_a_run_is_renamed_and_the_outline_reads_its_name(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    run = _pca_run(client, 2)
+    assert run["name"] is None
+    renamed = client.patch(f"/api/experiments/{run['experiment_id']}", json={"name": "baseline"})
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["name"] == "baseline"
+    assert client.get("/api/experiments").json()[0]["name"] == "baseline"
+    assert (
+        client.patch(f"/api/experiments/{run['experiment_id']}", json={"name": ""}).status_code
+        == 422
+    )
+    assert client.patch("/api/experiments/no-such-run", json={"name": "x"}).status_code == 404
+
+
+def test_deleting_a_run_removes_only_the_results_nothing_else_reads(
+    client: TestClient, project: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    first = _pca_run(client, 2)
+    after_first = _results(project)
+    second = _pca_run(client, 3)
+    only_first = after_first
+    both = _results(project)
+    assert only_first < both
+
+    # The first run's result is read by nothing else: it goes with the run.
+    assert client.delete(f"/api/experiments/{first['experiment_id']}").status_code == 204
+    assert _results(project) == both - only_first
+    assert [run["experiment_id"] for run in client.get("/api/experiments").json()] == [
+        second["experiment_id"]
+    ]
+    # The second run's is the pipeline's current result: it stays, and still serves.
+    assert client.delete(f"/api/experiments/{second['experiment_id']}").status_code == 204
+    assert _results(project) == both - only_first
+    assert client.get("/api/results/pca").status_code == 200
+    assert client.get("/api/experiments").json() == []
+    assert client.delete(f"/api/experiments/{second['experiment_id']}").status_code == 404
+
+
+def test_deleting_a_model_removes_its_row_and_its_artifact(
+    client: TestClient, project: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    _pca_run(client, 2)
+    model = client.post("/api/results/pca/save", json={"name": "pca 2"}).json()
+    artifact = project / model["artifact_path"]
+    assert artifact.exists()
+
+    assert client.delete(f"/api/models/{model['model_id']}").status_code == 204
+    assert not artifact.exists()
+    assert client.get(f"/api/models/{model['model_id']}").status_code == 404
+    assert client.get("/api/models").json() == []
+    assert client.delete(f"/api/models/{model['model_id']}").status_code == 404
+
+
+def test_a_version_in_use_is_refused_by_name_and_an_unused_one_is_deleted(
+    client: TestClient, project: Path
+) -> None:
+    first = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    dataset_id = first["dataset"]["dataset_id"]
+    parent = first["versions"][0]
+
+    def delete(dataset: str, version: str) -> Any:
+        return client.delete(f"/api/datasets/{dataset}/versions/{version}")
+
+    refused = delete(dataset_id, parent["version_id"])
+    assert refused.status_code == 409
+    assert refused.json()["error"]["code"] == "version_in_use"
+    assert "the pipeline's Source reads it" in refused.json()["error"]["message"]
+
+    # Excluding a row derives v2 and moves the pipeline onto it; v1 is still its parent.
+    client.post(
+        f"/api/datasets/{dataset_id}/versions",
+        json={"from_version_id": parent["version_id"], "exclude": [0]},
+    )
+    refused = delete(dataset_id, parent["version_id"])
+    assert refused.status_code == 409
+    assert "v2 is derived from it" in refused.json()["error"]["message"]
+    assert "Source" not in refused.json()["error"]["message"]
+
+    # A model fitted on a version holds it too, once the pipeline has moved off.
+    _pca_run(client, 2)
+    client.post("/api/results/pca/save", json={"name": "pca 2"})
+    other = client.post("/api/import", files=upload("tecator_subset_eu.csv")).json()
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    child = nodes[0]["version_id"]
+    nodes = [n for n in nodes if n["id"] != "pca"]
+    nodes[0]["version_id"] = other["versions"][0]["version_id"]
+    assert client.put("/api/pipelines/current", json={"nodes": nodes}).status_code == 200
+    refused = delete(dataset_id, child)
+    assert refused.status_code == 409
+    assert "model 'pca 2' was fitted on it" in refused.json()["error"]["message"]
+
+    # A version nothing uses goes, with its dataset when it was the last, and its array.
+    # The whitespace fixture holds tecator's numbers, so its array is shared and stays.
+    shared = client.post("/api/import", files=upload("spectra_whitespace.txt")).json()
+    assert (
+        delete(shared["dataset"]["dataset_id"], shared["versions"][0]["version_id"]).status_code
+        == 204
+    )
+    assert (project / shared["versions"][0]["array_path"]).exists()
+    bare = client.post("/api/import", files={"file": ("coded.csv", CODED.encode())}).json()
+    array = project / bare["versions"][0]["array_path"]
+    assert array.exists()
+    assert (
+        delete(bare["dataset"]["dataset_id"], bare["versions"][0]["version_id"]).status_code == 204
+    )
+    assert not array.exists()
+    names = [
+        e["dataset"]["dataset_id"]
+        for e in client.get(f"/api/projects/{project_id(client)}/datasets").json()
+    ]
+    assert bare["dataset"]["dataset_id"] not in names
+    assert (
+        delete(bare["dataset"]["dataset_id"], bare["versions"][0]["version_id"]).status_code == 404
+    )
+
+
+# --------------------------------------------------------------------------
+# switching projects in place (#415)
+# --------------------------------------------------------------------------
+
+
+def test_a_new_project_is_created_switched_to_and_the_first_reopened(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    first = client.get("/api/projects").json()[0]
+
+    second_dir = tmp_path / "second"
+    created = client.post("/api/projects", json={"path": str(second_dir), "name": "second"})
+    assert created.status_code == 201, created.text
+    assert created.json()["name"] == "second"
+    # Every route now reads the new project: it holds nothing yet.
+    [current] = client.get("/api/projects").json()
+    assert current["project_id"] == created.json()["project_id"]
+    assert client.get(f"/api/projects/{current['project_id']}/datasets").json() == []
+
+    recent = client.get("/api/projects/recent").json()
+    assert [entry["name"] for entry in recent[:2]] == ["second", first["name"]]
+    assert recent[0]["current"] and recent[0]["exists"] and not recent[1]["current"]
+
+    reopened = client.post("/api/projects/open", json={"path": str(project)})
+    assert reopened.status_code == 200, reopened.text
+    assert reopened.json()["project_id"] == first["project_id"]
+    datasets = client.get(f"/api/projects/{first['project_id']}/datasets").json()
+    assert [entry["dataset"]["name"] for entry in datasets] == ["tecator_subset"]
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="reads /proc/self/fd")
+def test_a_switch_closes_the_project_it_leaves(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    """#475: on Windows an open project.db cannot be moved or deleted, so the
+    project switched away from must hold no open handle on it."""
+    client.get("/api/projects")  # the first project is made as it is first read
+    second = tmp_path / "second"
+    created = client.post("/api/projects", json={"path": str(second), "name": "second"})
+    assert created.status_code == 201
+    assert client.post("/api/import", files=upload("tecator_subset.csv")).status_code < 300
+
+    assert client.post("/api/projects/open", json={"path": str(project)}).status_code == 200
+    client.get("/api/projects")
+    left = str((second / "project.db").resolve())
+    open_files = {os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")}
+    assert left not in open_files
+
+
+def test_a_switch_is_refused_onto_a_folder_that_is_not_one_or_is_not_empty(
+    client: TestClient, tmp_path: Path
+) -> None:
+    client.get("/api/projects")
+    busy = tmp_path / "busy"
+    busy.mkdir()
+    (busy / "notes.txt").write_text("mine")
+
+    created = client.post("/api/projects", json={"path": str(busy), "name": "x"})
+    assert created.status_code == 409
+    assert "is not empty and is not a project" in created.json()["error"]["message"]
+
+    opened = client.post("/api/projects/open", json={"path": str(busy)})
+    assert opened.status_code == 422
+    assert opened.json()["error"]["code"] == "not_a_project"
+    assert "has no project.db" in opened.json()["error"]["message"]
+
+    relative = client.post("/api/projects/open", json={"path": "relative/folder"})
+    assert relative.status_code == 422 and relative.json()["error"]["code"] == "invalid_path"
+    # Nothing moved: the start-up project is still the one served.
+    assert client.get("/api/projects/recent").json()[0]["current"]
+
+
+def test_a_switch_is_refused_while_a_run_is_in_progress(client: TestClient, tmp_path: Path) -> None:
+    from chemometrics_workbench import api
+
+    client.get("/api/projects")
+    release = threading.Event()
+    job = api.JOBS.submit("held", lambda reporter: release.wait(30))
+    try:
+        refused = client.post("/api/projects", json={"path": str(tmp_path / "next"), "name": "n"})
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "job_running"
+        assert job.job_id in refused.json()["error"]["message"]
+    finally:
+        release.set()
+    deadline = time.monotonic() + 10
+    while not api.JOBS.get(job.job_id).status.finished:  # type: ignore[union-attr]
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+    allowed = client.post("/api/projects", json={"path": str(tmp_path / "next"), "name": "n"})
+    assert allowed.status_code == 201, allowed.text
+
+
+def test_the_folder_browser_lists_directories_and_marks_projects(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    client.get("/api/projects")
+    (tmp_path / "plain").mkdir()
+    (tmp_path / ".hidden").mkdir()
+    (tmp_path / "file.txt").write_text("x")
+    listing = client.get("/api/fs/dirs", params={"path": str(tmp_path)}).json()
+    assert listing["path"] == str(tmp_path)
+    assert listing["parent"] == str(tmp_path.parent)
+    names = {entry["name"]: entry["is_project"] for entry in listing["dirs"]}
+    assert names["plain"] is False and names[project.name] is True
+    assert ".hidden" not in names and "file.txt" not in names
+    missing = client.get("/api/fs/dirs", params={"path": str(tmp_path / "nope")})
+    assert missing.status_code == 422
+
+
+def test_each_example_imports_through_the_ordinary_path_with_its_note(client: TestClient) -> None:
+    """#418: the bundled examples are the docs' files, byte for byte, and each
+    imports through `POST /import` into an ordinary versioned dataset."""
+    root = Path(__file__).parents[1]
+    listed = client.get("/api/examples").json()
+    assert [example["name"] for example in listed] == ["tecator", "meat"]
+    shapes = {"tecator": (240, 100), "meat": (60, 448)}
+    for example in listed:
+        data = client.get(f"/api/examples/{example['name']}/data")
+        assert data.status_code == 200
+        assert data.content == (root / "docs" / "examples" / example["file"]).read_bytes()
+        note = client.get(f"/api/examples/{example['name']}/note")
+        assert note.content == (root / "docs" / "examples" / example["note"]).read_bytes()
+        assert example["licence"]
+
+        entry = client.post(
+            "/api/import", files={"file": (example["file"], data.content, "text/csv")}
+        ).json()
+        version = entry["versions"][0]
+        assert (version["n_samples"], version["n_variables"]) == shapes[example["name"]]
+        assert version["version"] == 1
+    assert client.get("/api/examples/nope/data").status_code == 404
+
+
+def test_every_step_parameter_says_what_it_does(client: TestClient) -> None:
+    """#419: the inspector's one-line help comes from the schema, so a step,
+    split or estimator cannot ship a field without a description."""
+    schema = client.get("/api/schema/steps").json()
+    missing = [
+        f"{name}.{field}"
+        for name, definition in schema["$defs"].items()
+        if "kind" in definition.get("properties", {})
+        for field, spec in definition["properties"].items()
+        if field != "kind" and not spec.get("description", "").strip()
+    ]
+    assert missing == []
+
+
+# --------------------------------------------------------------------------
+# #420: each rewritten message, raised through its real path, names the value
+# or thing at fault and says what to change. docs/phase-8/error-messages.md
+# lists them with what they said before.
+
+
+@pytest.mark.parametrize(
+    ("step", "named"),
+    [
+        (
+            {"kind": "savgol", "window_length": 10, "polyorder": 2},
+            "window_length must be odd, and 10 is even: use 9 or 11.",
+        ),
+        (
+            {"kind": "moving_average", "window_length": 6},
+            "window_length must be odd, and 6 is even: use 5 or 7.",
+        ),
+        (
+            {"kind": "savgol", "window_length": 5, "polyorder": 5},
+            "and 5 is not below 5: lower polyorder, or widen the window.",
+        ),
+        (
+            {"kind": "savgol", "window_length": 11, "polyorder": 1, "deriv": 2},
+            "derivative 2 needs polyorder 2 or more, and it is 1.",
+        ),
+        (
+            {"kind": "range_select", "start": 1000, "end": 900},
+            "1000 is not below 900: swap them, or widen the range.",
+        ),
+        (
+            {"kind": "select_variables", "indices": [-1, 3]},
+            "counted from 0, so -1 is not one.",
+        ),
+    ],
+)
+def test_a_refused_step_names_the_value_and_the_way_out(
+    client: TestClient, step: dict[str, Any], named: str
+) -> None:
+    errors = client.post("/api/steps/validate", json=step).json()["errors"]
+    assert any(named in error["message"] for error in errors), errors
+
+
+def test_a_refused_pipeline_names_the_node_and_the_way_out(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    source = next(node for node in nodes if node["type"] == "source")
+    step = {
+        "id": "centre",
+        "type": "preprocess",
+        "inputs": [source["id"]],
+        "step": {"kind": "mean_centre"},
+    }
+
+    twice = client.put("/api/pipelines/current", json={"nodes": [source, step, step]})
+    assert twice.status_code == 422
+    assert (
+        "'centre' appears more than once: rename or remove the copy"
+        in twice.json()["error"]["message"]
+    )
+
+    gone = client.put(
+        "/api/pipelines/current", json={"nodes": [{**source, "version_id": str(uuid4())}]}
+    )
+    assert gone.status_code == 422
+    assert (
+        "Point it at a dataset in the outline, or import the file again."
+        in gone.json()["error"]["message"]
+    )
+
+
+def test_a_result_asked_of_an_unrun_node_says_to_run_it(client: TestClient) -> None:
+    client.post("/api/import", files=upload("tecator_subset.csv"))
+    nodes = client.get("/api/pipelines/current").json()["nodes"]
+    source = next(node for node in nodes if node["type"] == "source")
+    pca = {
+        "id": "pca_new",
+        "type": "estimator",
+        "inputs": [source["id"]],
+        "spec": {"kind": "pca", "n_components": 2},
+    }
+    assert client.put("/api/pipelines/current", json={"nodes": [source, pca]}).status_code == 200
+    response = client.get("/api/results/pca_new/coefficients")
+    assert response.status_code == 404
+    assert response.json()["error"]["message"] == (
+        "node 'pca_new' has no fitted result yet. Run the pipeline."
+    )
+
+
+def test_a_refused_exclusion_or_role_change_says_what_to_do(client: TestClient) -> None:
+    entry = client.post("/api/import", files=upload("tecator_subset.csv")).json()
+    empty = client.post(
+        f"/api/datasets/{entry['dataset']['dataset_id']}/versions",
+        json={"from_version_id": entry["versions"][0]["version_id"], "exclude": []},
+    )
+    assert "tick at least one sample to exclude" in empty.json()["error"]["message"]
+
+    dataset_id, parent = _coded(client)
+    same = client.post(
+        f"/api/datasets/{dataset_id}/roles",
+        json={
+            "from_version_id": parent["version_id"],
+            "roles": {"fat": "target", "batch": "class"},
+        },
+    )
+    assert "change at least one role, or cancel" in same.json()["error"]["message"]

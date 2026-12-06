@@ -32,7 +32,7 @@ On **Pipeline**, drag from the Source node's port and add, each from the one bef
 **K-fold 10**, **Mean centre** and **PLS-DA 5 LV**, then click **Save**. The PLS-DA's class
 column is `meat`.
 
-Double-click **K-fold 10** in the outline. In the inspector, set **Group By** to `sample` and click
+Double-click **K-fold 10** in the outline. In the inspector, set **Group by** to `sample` and click
 **Apply and re-run**.
 
 Two runs of one sample are nearly the same spectrum. An ungrouped K-fold deals the 120 rows into
@@ -48,11 +48,11 @@ split does one or the other.
 Open the PLS-DA's results. **Calibration metrics** reads **Accuracy (CV) 0.992**: **1 of 120**
 spectra is assigned to the wrong meat. The cross-validated RMSECV is **0.205**.
 
-Is that better than the ungrouped number? On this data, hardly. Set **Group By** back to
+Is that better than the ungrouped number? On this data, hardly. Set **Group by** back to
 nothing and the accuracy is 0.992 either way, with an RMSECV of 0.202 without grouping. The three
 meats are far apart, so seeing a sample's twin barely helps. That is a finding about this dataset,
 not a reason to skip grouping: on a harder problem, a leak like this can be the difference between
-a model that works and one that only appears to. Put **Group By** back to `sample`.
+a model that works and one that only appears to. Put **Group by** back to `sample`.
 
 **Confusion**'s **Calibration** table counts **120** spectra: the model on screen, and the one
 **Save model** and the exports carry, is fitted on all of them. Cross-validation estimated the

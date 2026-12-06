@@ -1,10 +1,11 @@
 import Plotly from "plotly.js-gl2d-dist-min";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSpectra, type SpectraPayload } from "@/api/queries";
-import { PLOT_CONFIG, axisLayout, baseLayout, readTheme } from "@/plot/theme";
+import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme, spectralAxis } from "@/plot/theme";
 import { bandTraces, spectraTraces } from "@/plot/traces";
 import { CannotLoad } from "@/states/CannotLoad";
+import { NotRun, notRun } from "@/states/NotRun";
 import { Overloaded } from "@/states/Overloaded";
 import { checkEnvelope } from "@/states/envelope";
 
@@ -28,7 +29,9 @@ function Plot({
   selected,
   onPick,
 }: {
-  payloads: { payload: SpectraPayload; faded: boolean }[];
+  /** `y2` is the upper panel of Both (#437): the raw spectra on their own
+   * y-axis above the processed ones, both on the one x-axis. */
+  payloads: { payload: SpectraPayload; faded: boolean; axis?: "y" | "y2" }[];
   selected: number[];
   onPick: (index: number) => void;
 }) {
@@ -40,24 +43,40 @@ function Plot({
 
   // The theme is read out of the DOM rather than passed in, so the plot picks
   // up the palette that is actually applied - including a theme switch.
+  const themeName = useContext(ThemeName);
   useLayoutEffect(() => {
     const element = host.current;
     if (!element || payloads.length === 0) return;
     const theme = readTheme(element);
     const primary = payloads[0].payload;
 
-    const data = payloads.flatMap(({ payload, faded }) => [
-      ...(payload.decimation.banded ? bandTraces(payload, theme, { faded }) : []),
-      ...spectraTraces(payload, theme, { selected, faded }),
-    ]);
+    const dark = themeName === "t-dark";
+    const data = payloads.flatMap(({ payload, faded, axis = "y" }) =>
+      [
+        ...(payload.decimation.banded ? bandTraces(payload, theme, { faded }) : []),
+        ...spectraTraces(payload, theme, { selected, faded, dark }),
+      ].map((trace) => ({ ...trace, yaxis: axis })),
+    );
+    const upper = payloads.find(({ axis }) => axis === "y2")?.payload;
+    const lower = payloads.find(({ axis = "y" }) => axis === "y")?.payload ?? primary;
+    const stacked = upper
+      ? {
+          yaxis: { ...axisLayout(theme, `processed · ${lower.ordinate.label}`), domain: [0, 0.47] },
+          yaxis2: {
+            ...axisLayout(theme, `raw · ${upper.ordinate.label}`),
+            domain: [0.53, 1],
+            anchor: "x",
+          },
+        }
+      : { yaxis: axisLayout(theme, primary.ordinate.label) };
 
     void Plotly.react(
       element,
       data,
       {
         ...baseLayout(theme),
-        xaxis: axisLayout(theme, `${primary.axis.kind} (${primary.axis.unit ?? ""})`),
-        yaxis: axisLayout(theme, primary.ordinate.label),
+        xaxis: spectralAxis(theme, primary.axis),
+        ...stacked,
       },
       PLOT_CONFIG,
     ).then(() => {
@@ -71,7 +90,7 @@ function Plot({
         if (typeof index === "number") pick.current(index);
       });
     });
-  }, [payloads, selected]);
+  }, [payloads, selected, themeName]);
 
   useEffect(() => {
     const element = host.current;
@@ -140,11 +159,13 @@ export function SpectraView({
   title,
   samples,
   variables,
+  onRun,
 }: {
   nodeId: string;
   title: string;
   samples?: number;
   variables?: number;
+  onRun?: () => void;
 }) {
   if (samples && variables && !checkEnvelope(samples, variables).within) {
     return (
@@ -153,10 +174,18 @@ export function SpectraView({
       </div>
     );
   }
-  return <SpectraPlotView nodeId={nodeId} title={title} />;
+  return <SpectraPlotView nodeId={nodeId} title={title} onRun={onRun} />;
 }
 
-function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
+function SpectraPlotView({
+  nodeId,
+  title,
+  onRun,
+}: {
+  nodeId: string;
+  title: string;
+  onRun?: () => void;
+}) {
 
   const [layer, setLayer] = useState<Layer>("both");
   const [selected, setSelected] = useState<number[]>([]);
@@ -175,6 +204,7 @@ function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
   // not been read either, and then the sentence is the same.
   const refused = processed.error ?? raw.error;
   if (refused) {
+    if (notRun(refused)) return <NotRun title={title} onRun={onRun} />;
     return <CannotLoad error={refused} />;
   }
   if (!processed.data || !raw.data) {
@@ -193,9 +223,10 @@ function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
       ? [{ payload: raw.data, faded: false }]
       : layer === "processed"
         ? [{ payload: processed.data, faded: false }]
-        : [
-            { payload: raw.data, faded: true },
-            { payload: processed.data, faded: false },
+        : // #437: one axis made a derivative a flat line under absorbance.
+          [
+            { payload: raw.data, faded: false, axis: "y2" as const },
+            { payload: processed.data, faded: false, axis: "y" as const },
           ];
 
   const { decimation } = primary;
@@ -215,6 +246,9 @@ function SpectraPlotView({ nodeId, title }: { nodeId: string; title: string }) {
         }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className="ilabel" aria-hidden="true">
+            Layers
+          </span>
           <Segmented layer={isSource ? "raw" : layer} onChange={setLayer} disabled={isSource} />
           <span
             className="mono"

@@ -92,7 +92,10 @@ export interface ImportPreview {
      * alone (#336); absent when the file states its unit. */
     axis_kind?: Detected<string>;
   };
-  head: { sample_ids: string[]; rows: number[][] };
+  /** The axis values of the columns in `rows` (#433). */
+  head: { sample_ids: string[]; rows: number[][]; axis?: number[] };
+  /** The role the import gives each non-spectral column (#433). */
+  roles?: Record<string, ColumnRole>;
 }
 
 export interface DatasetEntry {
@@ -143,6 +146,9 @@ export interface Experiment {
     accuracy?: number | null;
     extra?: Record<string, number>;
   } | null;
+  /** Each estimator node's own metrics, by node id (#434); absent on runs
+   * recorded before. */
+  node_metrics?: Record<string, NonNullable<Experiment["metrics"]>>;
 }
 
 /** What the spectra endpoint returns for one node. Decimation is consumed,
@@ -291,6 +297,10 @@ export interface PcaPayload {
     class_column: string | null;
     classes: string[];
     predicted_class: number[];
+    /** Each calibration row's own class as a code into `classes` (#436);
+     * null for a label the model never saw. Absent from a cached response
+     * from before it. */
+    observed_class?: (number | null)[];
     /** A logistic regression's (#380): n x K, columns in `classes` order. */
     probabilities?: number[][];
     /** `calibration`, and below a split `cross_validation` and `held_out`:
@@ -419,10 +429,19 @@ export function useImportPreview() {
 export function useImportDataset() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ file, corrections }: { file: File; corrections: Record<string, string> }) => {
+    mutationFn: ({
+      file,
+      corrections,
+      roles = {},
+    }: {
+      file: File;
+      corrections: Record<string, string>;
+      roles?: Record<string, ColumnRole>;
+    }) => {
       const body = new FormData();
       body.append("file", file);
       body.append("corrections", JSON.stringify(corrections));
+      body.append("roles", JSON.stringify(roles));
       return api<DatasetEntry>("/import", { method: "POST", body });
     },
     onSuccess: () => {
@@ -564,6 +583,8 @@ export function useSavePipeline() {
  * newest. */
 export interface ExperimentRow {
   experiment_id: string;
+  /** What the user called it (#414); `null` reads as "Run N". */
+  name?: string | null;
   status: string;
   started_at: string | null;
   finished_at: string | null;
@@ -882,6 +903,96 @@ export function useSaveModel() {
     onSuccess: (model) => {
       client.setQueryData(["model", model.model_id], model);
       void client.invalidateQueries({ queryKey: ["models"] });
+    },
+  });
+}
+
+/** Deleting and renaming (#414). Each delete refetches what lists the item;
+ * the shell closes any tab left pointing at it. */
+export const DELETED_EVENT = "cw:deleted";
+
+function useRemove(path: (id: string) => string, lists: string[][]) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api<void>(path(id), { method: "DELETE" }),
+    onSuccess: (_, id) => {
+      for (const queryKey of lists) void client.invalidateQueries({ queryKey });
+      // The tab id is the last part: a version's tab is its version id.
+      window.dispatchEvent(new CustomEvent(DELETED_EVENT, { detail: id.split("/").at(-1) }));
+    },
+  });
+}
+
+export const useDeleteExperiment = () =>
+  useRemove((id) => `/experiments/${id}`, [["experiments"], ["experiment"], ["pipeline-state"]]);
+
+export const useDeleteModel = () => useRemove((id) => `/models/${id}`, [["models"]]);
+
+/** `id` is `datasetId/versionId`, the route's own two parts. */
+export const useDeleteVersion = () =>
+  useRemove((id) => `/datasets/${id.replace("/", "/versions/")}`, [["datasets"]]);
+
+export function useRenameExperiment() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, name }: { id: string; name: string }) =>
+      api<ExperimentRow>(`/experiments/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["experiments"] });
+      void client.invalidateQueries({ queryKey: ["experiment"] });
+    },
+  });
+}
+
+/** The project switcher (#415). */
+export interface RecentProject {
+  directory: string;
+  project_id: string;
+  name: string;
+  last_opened: string;
+  exists: boolean;
+  current: boolean;
+}
+
+export interface FolderListing {
+  path: string;
+  parent: string | null;
+  dirs: { name: string; path: string; is_project: boolean }[];
+}
+
+export function useRecentProjects(enabled: boolean) {
+  return useQuery({
+    queryKey: ["projects-recent"],
+    queryFn: () => api<RecentProject[]>("/projects/recent"),
+    enabled,
+  });
+}
+
+export function useFolder(path: string | undefined) {
+  return useQuery({
+    queryKey: ["fs-dirs", path ?? ""],
+    queryFn: () => api<FolderListing>(`/fs/dirs${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  });
+}
+
+/** Create or open a project and make it the server's current one. Every
+ * cached answer was the old project's, so all of them are dropped and the
+ * screens refetch. */
+export function useSwitchProject() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ mode, path, name }: { mode: "new" | "open"; path: string; name?: string }) =>
+      api<Project>(mode === "new" ? "/projects" : "/projects/open", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(mode === "new" ? { path, name } : { path }),
+      }),
+    onSuccess: () => {
+      void client.resetQueries();
     },
   });
 }

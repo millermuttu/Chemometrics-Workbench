@@ -62,7 +62,7 @@ test("a rule the schema cannot express is answered by the model itself", async (
   await inspector.getByLabel("Window Length").fill("10");
   await expect(inspector.getByRole("button", { name: "Apply and re-run" })).toBeEnabled();
   await inspector.getByRole("button", { name: "Apply and re-run" }).click();
-  await expect(inspector.getByRole("alert")).toHaveText("window_length must be odd");
+  await expect(inspector.getByRole("alert")).toHaveText("window_length must be odd, and 10 is even: use 9 or 11.");
 });
 
 test("an accepted edit recomputes on the one press, and nothing is left dimmed", async ({
@@ -204,7 +204,13 @@ test("a split is edited like a step, and the edit reaches the pipeline", async (
   // and a PLS node's target could be set only by the menu that added them.
   const inspector = await selectNode(page, /K-fold 10/);
   await expect(inspector.getByLabel("N Splits")).toHaveValue("10");
-  await expect(inspector.getByLabel("Shuffle")).toHaveValue("true");
+  // #440: a yes or no is a checkbox, labelled in sentence case.
+  const shuffle = inspector.getByRole("checkbox", { name: "Shuffle" });
+  await expect(shuffle).toBeChecked();
+  await expect(inspector.getByText("N splits", { exact: true })).toBeVisible();
+  // #419: each field says what it does and what it accepts, from models.py.
+  await expect(inspector.getByText("Folds; each row is held out in exactly one. · 2 or more")).toBeVisible();
+  await expect(inspector.getByText(/^Shuffle the rows before folding/)).toBeVisible();
 
   await inspector.getByLabel("N Splits").fill("5");
   await inspector.getByRole("button", { name: "Apply and re-run" }).click();

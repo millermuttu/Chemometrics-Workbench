@@ -1,3 +1,7 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import { expect, test, type Page } from "@playwright/test";
 
 import { spectraCsv } from "./spectra-file";
@@ -147,7 +151,7 @@ test("the whole path: empty project to a scores plot the kernel produced", async
       getComputedStyle(document.querySelector(".app")!).getPropertyValue("--accent").trim(),
     );
   expect((await accent()).toUpperCase()).toBe("#0B6B62");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   expect((await accent()).toUpperCase()).toBe("#54BFAB");
   await expect(page.getByTestId("scores-plot")).toBeVisible();
 });
@@ -614,4 +618,202 @@ test("a column's role is changed in the dataset view, and the step menu follows"
   await page.getByRole("button", { name: "Pipeline", exact: true }).click();
   await expect(option("Regression", "PLS 5 LV")).toBeEnabled();
   await expect(page.getByText("No target column. Mark one in Dataset view.")).toHaveCount(0);
+});
+
+test("the source is pointed at a second dataset, and the run reads it", async ({ page }) => {
+  // #429. A second import leaves the pipeline where it was; the Source node's
+  // inspector moves it, and every step below runs on the new data.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const original = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  try {
+    await page.getByRole("button", { name: "Import…" }).click();
+    await page.getByLabel("Choose file").setInputFiles({
+      name: "second.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(spectraCsv(40, 24)),
+    });
+    await page.getByRole("button", { name: "Import 40 × 24" }).click();
+    const outline = page.getByRole("complementary", { name: "Project outline" });
+    await expect(outline.getByRole("button", { name: /^second/ }).first()).toBeVisible();
+    // Still on the first dataset, and the outline says which.
+    await expect(outline.getByRole("button", { name: /^Source · spectra v\d+/ })).toBeVisible();
+
+    await outline.getByRole("button", { name: /^Source/ }).click();
+    const inspector = page.getByRole("complementary", { name: "Inspector" });
+    const picker = inspector.getByLabel("Dataset");
+    const second = await picker.locator("option", { hasText: "second · v1 · 40 × 24" }).getAttribute("value");
+    await picker.selectOption(second!);
+    await expect(outline.getByRole("button", { name: "Source · second v1" })).toBeVisible();
+
+    await page.getByRole("button", { name: "Run pipeline" }).click();
+    await expect(page.locator(".status")).toContainText("Done", { timeout: 120_000 });
+    await outline.getByRole("button", { name: /Ridge α1 · moisture/ }).dblclick();
+    await expect(page.getByTestId("analysis-header")).toContainText("Ridge on moisture 40 × 24");
+  } finally {
+    await page.request.put("/api/pipelines/current", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { nodes: original },
+    });
+  }
+});
+
+test("the preview names each column's role, and one changed there is v1's (#433)", async ({
+  page,
+}) => {
+  await page.goto("/?token=e2e-token");
+  await page.getByRole("button", { name: "Import…" }).click();
+  await page.getByLabel("Choose file").setInputFiles(
+    path.join(import.meta.dirname, "..", "..", "docs", "examples", "meat.csv"),
+  );
+
+  // Labels are classes, not targets; the headers are the axis, rounded.
+  await expect(page.getByLabel("Role of meat")).toHaveValue("class");
+  await expect(page.getByLabel("Role of supplier")).toHaveValue("class");
+  await expect(page.getByText("Targets")).toHaveCount(0);
+  await expect(page.getByRole("columnheader", { name: "1868" })).toBeVisible();
+  await expect(page.getByText("1868–1005 cm-1")).toBeVisible();
+
+  await page.getByLabel("Role of supplier").selectOption("group");
+  await page.getByRole("button", { name: "Import 60 × 448" }).click();
+
+  // The dataset view of v1, not a v2 derived after the import.
+  await expect(page.getByRole("tab", { name: /meat/ })).toBeVisible();
+  await expect(page.getByLabel("Role of supplier")).toHaveValue("group");
+  await expect(page.getByLabel("Role of meat")).toHaveValue("class");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  await expect(outline.getByRole("button", { name: /v1 · 60×448/ })).toBeVisible();
+  await expect(outline.getByRole("button", { name: /v2 · 60×448/ })).toHaveCount(0);
+});
+
+test("a run is renamed, and a run and a model are deleted through the confirmation", async ({
+  page,
+}) => {
+  // #414. Everything through the outline and the views; the API only saves
+  // the model, which is the analysis tab's job and covered elsewhere.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const runs = outline.locator(".srow").filter({ hasText: /^Run \d+/ });
+  // #475: counted once the outline has drawn them, not as the page opens.
+  await expect(runs.nth(1)).toBeVisible();
+  expect(await runs.count()).toBeGreaterThan(1);
+
+  // Rename the newest run in place.
+  const newest = (await runs.first().innerText()).split("\n")[0].trim();
+  await outline.getByRole("button", { name: `Rename ${newest}` }).click();
+  const field = outline.getByLabel(`New name for ${newest}`);
+  await field.fill("baseline");
+  await field.press("Enter");
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toBeVisible();
+  await page.reload();
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toBeVisible();
+
+  // A model, saved so there is one to delete: from a run on the current data.
+  await page.getByRole("button", { name: "Run pipeline" }).click();
+  await expect(page.locator(".status")).toContainText(/Done|Failed/, { timeout: 120_000 });
+  const saved = await page.request.post("/api/results/ridge/save", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: { name: "ridge to delete" },
+  });
+  expect(saved.status(), await saved.text()).toBe(201);
+  await page.reload();
+  await outline.getByRole("button", { name: /^ridge to delete/ }).dblclick();
+  await expect(page.getByTestId("model-view")).toBeVisible();
+
+  // Cancel first: nothing goes.
+  await outline.getByRole("button", { name: "Delete ridge to delete" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect(dialog).toContainText("Delete ridge to delete?");
+  await expect(dialog).toContainText("artifact file");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(outline.getByRole("button", { name: /^ridge to delete/ })).toBeVisible();
+
+  await outline.getByRole("button", { name: "Delete ridge to delete" }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(outline.getByRole("button", { name: /^ridge to delete/ })).toHaveCount(0);
+  // Its open tab closed with it.
+  await expect(page.getByTestId("model-view")).toHaveCount(0);
+
+  // A run, from its own view.
+  const before = await runs.count();
+  await outline.getByRole("button", { name: /^baseline/ }).dblclick();
+  await expect(page.getByTestId("experiment-view")).toBeVisible();
+  await page.getByTestId("experiment-view").getByRole("button", { name: "Delete baseline" }).click();
+  await expect(dialog).toContainText("Delete baseline?");
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(outline.getByRole("button", { name: /^baseline/ })).toHaveCount(0);
+  await expect(page.getByTestId("experiment-view")).toHaveCount(0);
+  await expect(runs).toHaveCount(before);
+
+  // A version the pipeline reads is refused, with the server's reason.
+  const source = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes[0].version_id as string;
+  const datasets = await (await page.request.get("/api/projects", { headers: auth })).json();
+  const entries = await (
+    await page.request.get(`/api/projects/${datasets[0].project_id}/datasets`, { headers: auth })
+  ).json();
+  const inUse = entries
+    .flatMap((entry: { versions: { version_id: string; version: number }[]; dataset: { name: string } }) =>
+      entry.versions.map((version) => ({ name: entry.dataset.name, ...version })),
+    )
+    .find((version: { version_id: string }) => version.version_id === source);
+  await outline.getByRole("button", { name: `Delete ${inUse.name} v${inUse.version}` }).click();
+  await dialog.getByRole("button", { name: "Delete", exact: true }).click();
+  await expect(dialog.getByRole("alert")).toContainText("the pipeline's Source reads it");
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+});
+
+test("a second project is created, imported into, and the first switched back to", async ({
+  page,
+}) => {
+  // #415, through the project menu and the in-app folder dialog. The folder
+  // is a fresh temporary one, typed in full as a user without a browser to
+  // hand would; the browser's own listing is the API test's.
+  const auth = { Authorization: "Bearer e2e-token" };
+  await page.goto("/?token=e2e-token");
+  const first = (await (await page.request.get("/api/projects", { headers: auth })).json())[0];
+  const folder = await mkdtemp(path.join(tmpdir(), "cw-second-"));
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  try {
+    await expect(outline.getByRole("button", { name: /^spectra/ }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: `Project: ${first.name}` }).click();
+    await page.getByRole("menuitem", { name: "New project…" }).click();
+    const dialog = page.getByRole("dialog", { name: "New project" });
+    await dialog.getByLabel("Folder", { exact: true }).fill(folder);
+    await dialog.getByLabel("Name").fill("second study");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Project: second study" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
+    // The first project's tabs did not come along.
+    await expect(page.getByRole("tab")).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Import data" }).click();
+    await page.getByLabel("Choose file").setInputFiles({
+      name: "other.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from(spectraCsv(20, 24)),
+    });
+    await page.getByRole("button", { name: "Import 20 × 24" }).click();
+    await expect(outline.getByRole("button", { name: /^other/ }).first()).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^spectra/ })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Project: second study" }).click();
+    // By folder: every e2e server shares one config home, so names repeat.
+    await page.getByRole("menuitem").filter({ hasText: first.directory }).click();
+    await expect(page.getByRole("button", { name: `Project: ${first.name}` })).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^spectra/ }).first()).toBeVisible();
+    await expect(outline.getByRole("button", { name: /^other/ })).toHaveCount(0);
+  } finally {
+    await page.request.post("/api/projects/open", {
+      headers: { ...auth, "Content-Type": "application/json" },
+      data: { path: first.directory },
+    });
+    await rm(folder, { recursive: true, force: true });
+  }
 });

@@ -29,10 +29,15 @@ model fitted on every sample, nested validation of variable selection, permutati
 bootstrap intervals, class-wise outlier diagnostics and SVM
 ([`docs/phase-6/exit-run.md`](docs/phase-6/exit-run.md)).
 
-Phase 7 is in progress, towards `v1.3.0`: a step menu grouped by type, models shown disabled
+Phase 7, released as `v1.3.0`, added a step menu grouped by type, models shown disabled
 with the reason when a dataset has no column for them, column roles changeable after import,
 a tuning curve over any complexity parameter, and Ridge, Elastic Net, MLR, SVR, OPLS, OPLS-DA,
-logistic regression and QDA.
+logistic regression and QDA ([`docs/phase-7/exit-run.md`](docs/phase-7/exit-run.md)).
+
+Phase 8 is in progress, towards `v1.4.0`: UI/UX and usability. Projects created, opened and
+switched from the header, deleting runs, models and dataset versions, a remembered layout and
+theme, keyboard shortcuts, run notices, an example dataset, parameter help, clearer error
+messages and an accessibility pass.
 
 ## Running it
 

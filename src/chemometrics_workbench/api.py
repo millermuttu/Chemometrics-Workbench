@@ -16,6 +16,10 @@ contract the frontend was built against is kept in `tests/fixtures/contract/`.
 - `GET  /api/results/{node_id}/export.json` and `/export.py` — the portable model
 - `POST /api/results/{node_id}/save` — save the fitted node as a model
 - `GET  /api/models`, `GET /api/models/{model_id}` — what this project holds
+- `GET /api/projects/recent`, `POST /api/projects`, `POST /api/projects/open`,
+  `GET /api/fs/dirs` — switch projects in place (#415)
+- `PATCH /api/experiments/{id}` (rename), `DELETE /api/experiments/{id}`,
+  `DELETE /api/models/{id}`, `DELETE /api/datasets/{id}/versions/{version_id}` (#414)
 - `GET  /api/schema/steps`, `POST /api/steps/validate`
 
 `current` is a real id: a project holds one pipeline, and the frontend has
@@ -23,9 +27,9 @@ asked for `pipelines/current` and `experiments/current` since its first commit.
 
 ## The open project
 
-There is no project browser yet, so the server opens exactly one:
-`CHEMOMETRICS_PROJECT` if it is set, else `<config dir>/projects/default`,
-created on first use. Its index is `project.db` inside the directory.
+The server starts on `CHEMOMETRICS_PROJECT` if it is set, else
+`<config dir>/projects/default`, created on first use, and the project menu
+switches it to another in place (#415). Its index is `project.db` inside the directory.
 
 ## Uploads
 
@@ -44,6 +48,7 @@ stack trace.
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import os
@@ -52,15 +57,15 @@ import threading
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
 from pathlib import Path
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import numpy as np
 from fastapi import APIRouter, File, Form, HTTPException, Query, UploadFile
-from fastapi.responses import PlainTextResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from chemometrics_workbench import __version__, outliers, preprocessing, readers, selection
+from chemometrics_workbench import __version__, db, outliers, preprocessing, readers, selection
 from chemometrics_workbench.artifact import ArtifactError, write_artifact
 from chemometrics_workbench.checks import PipelineWarning, check_pipeline
 from chemometrics_workbench.classification import simca_class_metrics
@@ -74,7 +79,9 @@ from chemometrics_workbench.executor import (
     has_kernel,
     metrics_for,
     node_axis,
+    node_keys,
     permutation_test_for,
+    result_path,
     stored,
 )
 from chemometrics_workbench.executor import stored_display as _stored_display
@@ -87,8 +94,10 @@ from chemometrics_workbench.models import (
     ColumnRole,
     Dataset,
     DatasetVersion,
+    EstimatorNode,
     EstimatorSpec,
     Experiment,
+    ExperimentStatus,
     Model,
     NodeId,
     Pipeline,
@@ -103,11 +112,17 @@ from chemometrics_workbench.project import (
     DatasetEntry,
     ProjectError,
     add_dataset,
+    apply_roles,
+    class_label,
     config_dir,
     create_project,
+    delete_experiment,
+    delete_model,
+    delete_version,
     derive_roles,
     derive_version,
     is_project,
+    known_projects,
     open_project,
     read_array,
     read_datasets,
@@ -117,7 +132,10 @@ from chemometrics_workbench.project import (
     read_model,
     read_models,
     read_pipeline,
+    read_role,
+    resolve_inside,
     write_array,
+    write_experiment,
     write_layout,
     write_model,
     write_pipeline,
@@ -179,15 +197,28 @@ _LAYOUT_STEP_Y = 130
 #: Serialises the check-then-create in `open_project_directory`; see there.
 _CREATE_LOCK = threading.Lock()
 
+#: The project switched to in place (#415), beside the start-up setting it
+#: replaced. Held with that setting so a different `CHEMOMETRICS_PROJECT` -
+#: a new test, a relaunch - starts from its own project rather than this one.
+_switched: tuple[str | None, Path] | None = None
+
+
+def _configured() -> tuple[str | None, Path]:
+    configured = os.environ.get("CHEMOMETRICS_PROJECT")
+    return configured, Path(configured) if configured else config_dir() / "projects" / "default"
+
 
 def open_project_directory() -> Path:
-    """The one project this server has open, created on first use.
+    """The project this server has open: the one switched to, else the
+    start-up one, created on first use.
 
     Returning a path rather than a `Project` because most callers want to read
     or write inside the directory, and the record is one `open_project` away.
+    Every route asks this per request, so a switch is seen by the next one.
     """
-    configured = os.environ.get("CHEMOMETRICS_PROJECT")
-    directory = Path(configured) if configured else config_dir() / "projects" / "default"
+    setting, directory = _configured()
+    if _switched is not None and _switched[0] == setting:
+        return _switched[1]
     # Check-then-act, under a lock. A page load asks six questions at once and
     # every one of them opens the project, so on a directory that is not a
     # project yet every one of them tries to create it. `create_project` makes
@@ -255,6 +286,123 @@ def list_projects() -> Any:
     return [_project_json(project)]
 
 
+# --- Switching projects in place (#415) ------------------------------------
+
+
+class NewProject(BaseModel):
+    path: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=200)
+
+
+class OpenProject(BaseModel):
+    path: str = Field(min_length=1)
+
+
+def _folder(raw: str) -> Path:
+    path = Path(raw).expanduser()
+    if not path.is_absolute():
+        raise _fail(422, "invalid_path", f"{raw} is not an absolute path. Give the whole path.")
+    return path
+
+
+def _switch_to(directory: Path, make: Any) -> Any:
+    """Make `directory` the open project, through `make` (create or open).
+
+    Refused while any run is unfinished: its worker writes into the project it
+    started in, and the screen would then show another project's progress.
+    """
+    global _switched
+    job = JOBS.unfinished()
+    if job is not None:
+        raise _fail(
+            409,
+            "job_running",
+            f"a run is in progress (job {job.job_id}). Wait for it or cancel it, then switch.",
+            job_id=job.job_id,
+        )
+    with _CREATE_LOCK:
+        # The project left behind is closed, not kept open until the server
+        # stops: on Windows an open project.db cannot be moved or deleted
+        # (#475). The new project's engine is made again as it is opened.
+        db.dispose_all()
+        try:
+            project = make(directory)
+        except ProjectError as error:
+            raise _fail(409, "project_refused", str(error), path=str(directory)) from error
+        _switched = (_configured()[0], directory)
+    _robust_distances.cache_clear()
+    return _project_json(project)
+
+
+@router.get("/projects/recent")
+def recent_projects() -> Any:
+    """Projects this user has created or opened, newest first, marked if gone."""
+    current = str(open_project_directory().resolve())
+    return [
+        {
+            **entry,
+            "exists": is_project(entry["directory"]),
+            "current": entry.get("directory") == current,
+        }
+        for entry in known_projects()
+        if entry.get("directory")
+    ]
+
+
+@router.post("/projects", status_code=201)
+def new_project(body: NewProject) -> Any:
+    """A new project in the folder given, which must be empty or not yet exist."""
+    name = body.name.strip()
+    return _switch_to(_folder(body.path), lambda path: create_project(path, name=name))
+
+
+@router.post("/projects/open")
+def open_existing(body: OpenProject) -> Any:
+    """An existing project, by its folder."""
+    directory = _folder(body.path)
+    if not is_project(directory):
+        raise _fail(
+            422,
+            "not_a_project",
+            f"{directory} is not a project: it has no project.db. "
+            "Choose the folder a project was created in, or create a new one.",
+            path=str(directory),
+        )
+    return _switch_to(directory, open_project)
+
+
+@router.get("/fs/dirs")
+def list_dirs(path: str | None = None) -> Any:
+    """Subdirectories of `path` (home by default), for the in-app folder browser.
+
+    Names only, and only directories: a browser cannot hand the server a
+    native folder picker's choice, and this is the least that replaces one.
+    Hidden directories are left out.
+    """
+    directory = Path(path).expanduser() if path else Path.home()
+    if not directory.is_absolute() or not directory.is_dir():
+        raise _fail(422, "invalid_path", f"{directory} is not a folder.", path=str(directory))
+    try:
+        children = sorted(
+            (
+                child
+                for child in directory.iterdir()
+                if child.is_dir() and not child.name.startswith(".")
+            ),
+            key=lambda child: child.name.lower(),
+        )
+    except OSError as error:
+        raise _fail(422, "invalid_path", f"cannot list {directory}: {error.strerror}") from error
+    return {
+        "path": str(directory),
+        "parent": str(directory.parent) if directory.parent != directory else None,
+        "dirs": [
+            {"name": child.name, "path": str(child), "is_project": is_project(child)}
+            for child in children
+        ],
+    }
+
+
 @router.get("/projects/{project_id}")
 def get_project(project_id: str) -> Any:
     _, project = _project()
@@ -290,9 +438,61 @@ def import_preview(
     corrected = _corrections(corrections)
     with _uploaded(file) as path:
         try:
-            return readers.preview(path, corrected)
+            payload = readers.preview(path, corrected)
+            # #433: the roles the import will give each column, and the axis
+            # values the first columns stand for, come from reading the file
+            # as the import will.
+            # ponytail: reads the whole file per preview; cache by file hash
+            # if a large file makes corrections slow.
+            imported = readers.read(path, corrected)
         except readers.ReaderError as error:
             raise _reader_failed(file, error) from error
+    columns = [*imported.targets, *imported.metadata_columns]
+    payload["roles"] = {
+        column: read_role(column, imported.targets, imported.metadata_columns) for column in columns
+    }
+    shown = len(payload["head"]["rows"][0]) if payload["head"]["rows"] else 0
+    payload["head"]["axis"] = [float(value) for value in imported.axis.values[:shown]]
+    return payload
+
+
+EXAMPLES_DIR = Path(__file__).parent / "data" / "examples"
+#: #418: the datasets a new project can open, each with the note its licence
+#: asks to travel with it. Bundled in the package, so the built app has them.
+EXAMPLES: dict[str, dict[str, str]] = {
+    "tecator": {
+        "title": "Tecator meat, NIR",
+        "file": "tecator.csv",
+        "description": "240 samples, 100 wavelengths 850-1050 nm; fat, moisture and protein.",
+        "licence": "Redistributed with Tecator's permission: name the instrument and the company "
+        "(Tecator) in a publication that uses it.",
+        "note": "tecator-permission.txt",
+    },
+    "meat": {
+        "title": "Quadram minced meat, mid-IR",
+        "file": "meat.csv",
+        "description": "60 samples, 448 points 1005-1868 cm-1; chicken, pork or turkey.",
+        "licence": "Quadram Institute, CC0-1.0 (public domain).",
+        "note": "meat-source.md",
+    },
+}
+
+
+@router.get("/examples")
+def list_examples() -> list[dict[str, str]]:
+    """The example datasets an empty project offers (#418)."""
+    return [{"name": name, **example} for name, example in EXAMPLES.items()]
+
+
+@router.get("/examples/{name}/{kind}")
+def get_example(name: str, kind: Literal["data", "note"]) -> FileResponse:
+    """An example's CSV, imported through `POST /import` like any file, or the
+    note its licence asks to travel with it."""
+    example = EXAMPLES.get(name)
+    if example is None:
+        raise _fail(404, "not_found", f"no example {name!r}.")
+    filename = example["file" if kind == "data" else "note"]
+    return FileResponse(EXAMPLES_DIR / filename, filename=filename, media_type="text/plain")
 
 
 @router.post("/import")
@@ -300,6 +500,7 @@ def import_dataset(
     file: Annotated[UploadFile, File()],
     corrections: Annotated[str, Form()] = "{}",
     name: Annotated[str | None, Form()] = None,
+    roles: Annotated[str, Form()] = "{}",
 ) -> Any:
     """Read the file with the user's corrections applied and record what it became.
 
@@ -315,6 +516,12 @@ def import_dataset(
             imported = readers.read(path, corrected)
         except readers.ReaderError as error:
             raise _reader_failed(file, error) from error
+
+        chosen = _roles(roles)
+        try:
+            targets, metadata, column_roles = _imported_roles(imported, chosen)
+        except ProjectError as error:
+            raise _fail(422, "bad_request", str(error)) from error
 
         try:
             array_path, content_hash = write_array(directory, imported.values)
@@ -334,8 +541,9 @@ def import_dataset(
         n_variables=int(imported.values.shape[1]),
         axis=imported.axis,
         sample_ids=list(imported.sample_ids),
-        targets={key: list(values) for key, values in imported.targets.items()},
-        metadata_columns={key: list(values) for key, values in imported.metadata_columns.items()},
+        targets=targets,
+        metadata_columns=metadata,
+        column_roles=column_roles,
         source=imported.source,
         array_path=array_path,
     )
@@ -429,6 +637,38 @@ def change_roles(dataset_id: str, body: Roles) -> Any:
     except ProjectError as error:
         raise _fail(422, "invalid_roles", str(error)) from error
     return _follow(directory, parent, version)
+
+
+def _roles(raw: str) -> dict[str, ColumnRole]:
+    """The roles field of an import (#433): column to role, as JSON."""
+    try:
+        roles = json.loads(raw)
+    except json.JSONDecodeError as error:
+        raise _fail(422, "bad_request", f"roles is not JSON: {error}") from error
+    allowed = get_args(ColumnRole)
+    if not isinstance(roles, dict) or any(role not in allowed for role in roles.values()):
+        raise _fail(422, "bad_request", f"roles must map columns to one of {', '.join(allowed)}.")
+    return roles
+
+
+def _imported_roles(
+    imported: readers.Imported, chosen: dict[str, ColumnRole]
+) -> tuple[dict[str, list[float]], dict[str, list[str]], dict[str, Literal["class", "group"]]]:
+    """An import's targets, metadata and chosen roles, with the roles picked
+    in the preview applied the way a derived version applies them (#433)."""
+    targets = {key: list(values) for key, values in imported.targets.items()}
+    metadata = {key: list(values) for key, values in imported.metadata_columns.items()}
+    unknown = sorted(set(chosen) - set(targets) - set(metadata))
+    if unknown:
+        raise ProjectError(
+            f"the file has no column {', '.join(map(repr, unknown))}. "
+            f"It has: {', '.join(sorted([*targets, *metadata])) or 'none'}."
+        )
+    changes = {
+        name: role for name, role in chosen.items() if read_role(name, targets, metadata) != role
+    }
+    ids = list(imported.sample_ids) or [f"row {row + 1}" for row in range(imported.values.shape[0])]
+    return apply_roles(targets, metadata, {}, ids, changes)
 
 
 def _corrections(raw: str) -> dict[str, str]:
@@ -642,9 +882,11 @@ def results_payload(
         # curve is lifted out of the flat table so a screen plots it without
         # parsing key names, and the table keeps every key regardless.
         payload["metrics"] = dict(result.metrics)
+        # #439: every point the executor computed, which can run past the
+        # node's own `A`; `chosen` below says which one the node is at.
         payload["rmsecv_curve"] = [
             result.metrics[key]
-            for key in (f"rmsecv_a{a}" for a in range(1, result.n_components + 1))
+            for key in (f"rmsecv_a{a}" for a in range(1, CURVE_LIMIT + 1))
             if key in result.metrics
         ]
         # §15 (#373): the same curve against its named parameter, the shape
@@ -701,6 +943,9 @@ def results_payload(
             "class_column": result.target,
             "classes": result.classes,
             "predicted_class": result.predicted_class,
+            # #436: each calibration row's own class, as a code into `classes`,
+            # so Scores can colour by it; null for a label the model never saw.
+            "observed_class": _observed_class(result, version),
             "confusion": result.confusion,
             # classification.md section 4: derived from each set's matrix, not
             # stored, so the table cannot disagree with it.
@@ -876,6 +1121,20 @@ def _robust_distances(key: str, scores: bytes, n_components: int) -> NDArray[np.
     # ponytail: per-process memo; vectorise the 500 starts if a first view is too slow.
     values = np.frombuffer(scores, dtype=np.float64).reshape(-1, n_components)
     return outliers.min_cov_det(values).distances
+
+
+#: No curve is longer than this; the executor's ceiling or a node's own `A`.
+CURVE_LIMIT = 200
+
+
+def _observed_class(result: EstimatorResult, version: DatasetVersion) -> list[int | None]:
+    """Each calibration row's class as a code into `result.classes` (#436)."""
+    column = result.target or ""
+    labels = version.metadata_columns.get(column) or [
+        class_label(value) for value in version.targets.get(column, [])
+    ]
+    code = {name: index for index, name in enumerate(result.classes)}
+    return [code.get(labels[row]) if row < len(labels) else None for row in result.rows]
 
 
 def _samples(rows: list[int], version: DatasetVersion) -> list[dict[str, Any]]:
@@ -1317,7 +1576,7 @@ def _current_pipeline(directory: Path) -> Pipeline:
         raise _fail(
             404,
             "not_found",
-            "this project has no pipeline yet. Import a dataset and one is started for it.",
+            "This project has no pipeline yet. Import a dataset, and one is started for it.",
         )
     return pipeline
 
@@ -1410,14 +1669,62 @@ def put_pipeline(pipeline_id: str, body: PipelineWrite) -> Any:
         raise _fail(
             422,
             "invalid_pipeline",
-            "the pipeline's source node names a dataset version this project does not hold.",
+            "the pipeline's source node names a dataset version this project does not hold. "
+            "Point it at a dataset in the outline, or import the file again.",
         )
+
+    # #429: a source moved onto another version keeps every step below it, so
+    # a step naming a column the new version lacks would fail only at run
+    # time. Refused here, naming the column and the step. Only on a move: a
+    # pipeline already on its version is the executor's to judge.
+    version = _current_version(directory, updated)
+    if version is not None and version != _current_version(directory, existing):
+        missing = _missing_columns(updated, version)
+        if missing:
+            node_id, column = missing[0]
+            raise _fail(
+                422,
+                "invalid_pipeline",
+                f"version {version.version} has no column {column!r}, which step "
+                f"{node_id!r} uses. Choose a version that has it, or change the step first.",
+                node=node_id,
+                column=column,
+            )
 
     try:
         write_pipeline(directory, updated)
     except ProjectError as error:
         raise _fail(500, "project_unavailable", str(error)) from error
     return json.loads(updated.model_dump_json())
+
+
+_COLUMN_FIELDS = ("target", "class_column", "stratify_by", "group_by")
+
+
+def _missing_columns(pipeline: Pipeline, version: DatasetVersion) -> list[tuple[str, str]]:
+    """(node, column) for each column a step names that `version` does not hold."""
+    held = set(version.targets) | set(version.metadata_columns)
+
+    def named(value: Any) -> list[str]:
+        if isinstance(value, dict):
+            return [
+                found
+                for key, inner in value.items()
+                for found in (
+                    [inner] if key in _COLUMN_FIELDS and isinstance(inner, str) else named(inner)
+                )
+            ]
+        if isinstance(value, list):
+            return [found for inner in value for found in named(inner)]
+        return []
+
+    return [
+        (node.id, column)
+        for node in pipeline.nodes
+        if not isinstance(node, SourceNode)
+        for column in named(node.model_dump(mode="json"))
+        if column not in held
+    ]
 
 
 class Position(BaseModel):
@@ -1600,6 +1907,7 @@ def experiment_row(experiment: Experiment) -> dict[str, Any]:
     metrics = experiment.metrics
     return {
         "experiment_id": str(experiment.experiment_id),
+        "name": experiment.name,
         "status": experiment.status.value,
         "started_at": experiment.started_at.isoformat() if experiment.started_at else None,
         "finished_at": experiment.finished_at.isoformat() if experiment.finished_at else None,
@@ -1855,7 +2163,7 @@ def get_results(node_id: str) -> Any:
         raise _fail(
             404,
             "not_found",
-            f"node {node_id!r} has no fitted result yet.",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
             node_id=node_id,
         )
     return results_payload(result, version, axis=node_axis(pipeline, NodeId(node_id), version))
@@ -1868,7 +2176,10 @@ def get_outliers(node_id: str) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if not diagnosed(result):
         raise _fail(
@@ -1912,7 +2223,10 @@ def _selection_inputs(
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     plsda = result.task == "classification" and result.method == "plsda"
     if not plsda and (result.task != "regression" or result.method not in ("pls", "")):
@@ -2081,7 +2395,10 @@ def get_coefficients(node_id: str) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if result.task != "regression":
         raise _fail(
@@ -2108,7 +2425,10 @@ def get_bootstrap(node_id: str, n_resamples: int = 200, level: float = 0.95, see
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     if result.task != "regression" or result.method not in ("pls", "pcr", ""):
         raise _fail(
@@ -2178,7 +2498,10 @@ def get_contributions(node_id: str, sample: int) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     matrix = _stored_fitted_matrix(directory, pipeline, version, node_id)
     if matrix is None:
@@ -2204,7 +2527,10 @@ def _exported(node_id: str) -> dict[str, Any]:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
     try:
         raw = read_array(directory, version.array_path)
@@ -2309,7 +2635,10 @@ def save_model(node_id: str, body: ModelSave) -> Any:
     result = _stored_result(directory, pipeline, version, node_id)
     if result is None:
         raise _fail(
-            404, "not_found", f"node {node_id!r} has no fitted result yet.", node_id=node_id
+            404,
+            "not_found",
+            f"node {node_id!r} has no fitted result yet. Run the pipeline.",
+            node_id=node_id,
         )
 
     experiment = read_experiment(directory)
@@ -2395,6 +2724,146 @@ def get_model(model_id: str) -> Any:
     return model_row(model)
 
 
+# --- Deleting and renaming (#414) -----------------------------------------
+#
+# Rows first, files after the commit: a file removed before a commit that then
+# failed would leave a row naming nothing, where the other order leaves at
+# worst an orphan file. A file already gone is not an error - it is the state
+# the delete was asking for.
+
+
+def _unlink(directory: Path, relative: str) -> None:
+    with contextlib.suppress(ProjectError, OSError):
+        resolve_inside(directory, relative).unlink(missing_ok=True)
+
+
+def _result_keys(directory: Path, pipeline: Pipeline) -> set[str]:
+    """The result files a pipeline's estimators read: its keys on its own version."""
+    version = _current_version(directory, pipeline)
+    if version is None:
+        return set()
+    keys = node_keys(pipeline, version)
+    return {keys[node.id] for node in pipeline.nodes if isinstance(node, EstimatorNode)}
+
+
+class Rename(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+
+
+@router.patch("/experiments/{experiment_id}")
+def rename_experiment(experiment_id: str, body: Rename) -> Any:
+    """Give a run a name; the outline shows it in place of "Run N"."""
+    directory, _ = _project()
+    experiment = _recorded(directory, experiment_id)
+    renamed = experiment.model_copy(update={"name": body.name.strip() or None})
+    write_experiment(directory, renamed)
+    return experiment_row(renamed)
+
+
+@router.delete("/experiments/{experiment_id}", status_code=204)
+def remove_experiment(experiment_id: str) -> None:
+    """A run's row, and the result files no other run and not the pipeline still read."""
+    directory, _ = _project()
+    experiment = _recorded(directory, experiment_id)
+    if experiment.status in (ExperimentStatus.PENDING, ExperimentStatus.RUNNING):
+        raise _fail(
+            409,
+            "experiment_running",
+            "this run has not finished. Cancel it, then delete it.",
+            experiment_id=experiment_id,
+        )
+    try:
+        delete_experiment(directory, str(experiment.experiment_id))
+        others = [
+            other
+            for other in read_experiments(directory)
+            if other.experiment_id != experiment.experiment_id
+        ]
+        current = read_pipeline(directory)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    kept: set[str] = set()
+    for pipeline in [
+        *(other.pipeline_snapshot for other in others),
+        *([current] if current else []),
+    ]:
+        kept |= _result_keys(directory, pipeline)
+    for key in _result_keys(directory, experiment.pipeline_snapshot) - kept:
+        result_path(directory, key).unlink(missing_ok=True)
+
+
+@router.delete("/models/{model_id}", status_code=204)
+def remove_model(model_id: str) -> None:
+    """A saved model's registry row and its artifact file."""
+    directory, _ = _project()
+    try:
+        model = delete_model(directory, model_id)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    if model is None:
+        raise _fail(
+            404, "not_found", f"this project holds no model {model_id!r}.", model_id=model_id
+        )
+    _unlink(directory, model.artifact_path)
+
+
+@router.delete("/datasets/{dataset_id}/versions/{version_id}", status_code=204)
+def remove_version(dataset_id: str, version_id: str) -> None:
+    """A dataset version, refused while the pipeline, a model or a derived version uses it."""
+    directory, _ = _project()
+    entries = read_datasets(directory)
+    entry = next((e for e in entries if str(e.dataset.dataset_id) == dataset_id), None)
+    version = next(
+        (v for v in (entry.versions if entry else []) if str(v.version_id) == version_id), None
+    )
+    if entry is None or version is None:
+        raise _fail(
+            404,
+            "not_found",
+            f"no version {version_id} of dataset {dataset_id}.",
+            version_id=version_id,
+        )
+    label = f"{entry.dataset.name} v{version.version}"
+
+    users: list[str] = []
+    pipeline = read_pipeline(directory)
+    if pipeline is not None and any(
+        isinstance(node, SourceNode) and str(node.version_id) == version_id
+        for node in pipeline.nodes
+    ):
+        users.append("the pipeline's Source reads it; point the Source at another version first")
+    runs = {str(run.experiment_id): run for run in read_experiments(directory)}
+    for model in read_models(directory):
+        run = runs.get(str(model.experiment_id))
+        if run is not None and str(run.dataset_version_id) == version_id:
+            users.append(f"model {model.name!r} was fitted on it")
+    users += [
+        f"{entry.dataset.name} v{other.version} is derived from it"
+        for other in entry.versions
+        if str(other.derived_from) == version_id
+    ]
+    if users:
+        raise _fail(
+            409,
+            "version_in_use",
+            f"{label} cannot be deleted: " + "; ".join(users) + ".",
+            version_id=version_id,
+        )
+
+    try:
+        delete_version(directory, version_id)
+    except ProjectError as error:
+        raise _fail(500, "project_unavailable", str(error)) from error
+    shared = any(
+        other.array_path == version.array_path
+        for e in entries
+        for other in e.versions
+        if other.version_id != version.version_id
+    )
+    if not shared:
+        _unlink(directory, version.array_path)
+
+
 def _indices(raw: str | None) -> list[int]:
     if not raw:
         return []
@@ -2473,7 +2942,12 @@ def _runnable() -> tuple[Path, Pipeline, DatasetVersion]:
     pipeline = _current_pipeline(directory)
     version = _current_version(directory, pipeline)
     if version is None:
-        raise _fail(404, "not_found", "the pipeline's dataset is not in this project.")
+        raise _fail(
+            404,
+            "not_found",
+            "the pipeline's dataset is not in this project. Import the file again, or start "
+            "a pipeline on a dataset it does have.",
+        )
     return directory, pipeline, version
 
 

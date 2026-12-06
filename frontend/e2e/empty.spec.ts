@@ -1,5 +1,8 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 
 import { spectraCsv } from "./spectra-file";
@@ -29,6 +32,20 @@ async function choose(page: Page, name: string, body: string) {
 test("an empty project offers the one action that matters", async ({ page }) => {
   await page.goto("/?token=e2e-token");
   await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
+
+  // #432: nothing to run, so Run cannot be pressed, and the tooltip says why.
+  const run = page.getByRole("button", { name: "Run pipeline" });
+  await expect(run).toBeDisabled();
+  await expect(run).toHaveAttribute("title", "Nothing to run yet: import a dataset first.");
+
+  // #421: the first screen passes axe at serious or critical, in both themes.
+  for (let theme = 0; theme < 2; theme++) {
+    const found = (await new AxeBuilder({ page }).analyze()).violations.filter((violation) =>
+      ["serious", "critical"].includes(violation.impact ?? ""),
+    );
+    expect(found.map((violation) => violation.id)).toEqual([]);
+    await page.getByRole("button", { name: /Switch to (dark|light) theme/ }).click();
+  }
 
   await page.getByRole("button", { name: "Import data" }).click();
   await expect(page.getByRole("heading", { name: "Import data" })).toBeVisible();
@@ -92,16 +109,53 @@ test("a corrected axis kind is the unit the spectra are plotted in", async ({ pa
   await page.getByRole("button", { name: "Import 4 × 6" }).click();
   await expect(page.getByRole("tab", { name: /ftir/ })).toBeVisible();
 
+  // #468: a PCA on it, so its loadings are drawn against the same axis.
+  const auth = { Authorization: "Bearer e2e-token" };
+  const nodes = (await (await page.request.get("/api/pipelines/current", { headers: auth })).json())
+    .nodes;
+  const source = nodes.find((node: { type: string }) => node.type === "source").id;
+  await page.request.put("/api/pipelines/current", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: {
+      nodes: [
+        ...nodes,
+        { id: "pca_ir", type: "estimator", inputs: [source], spec: { kind: "pca", n_components: 2 } },
+      ],
+    },
+  });
+  await page.reload();
+
   // The source has spectra to show once it has run.
   await page.getByRole("button", { name: "Run pipeline" }).click();
   const outline = page.getByRole("complementary", { name: "Project outline" });
-  await expect(outline.getByRole("button", { name: "Run 1 succeeded" })).toBeVisible();
+  await expect(outline.getByRole("button", { name: /^Run 1 / })).toBeVisible();
   await outline.getByRole("button", { name: /^Source/ }).first().dblclick();
-  await expect(page.getByTestId("spectra-plot")).toContainText("wavenumber_cm-1 (cm-1)");
+  await expect(page.getByTestId("spectra-plot")).toContainText("Wavenumber (cm-1)");
   // Four samples are drawn whole, with no band: this view went blank on a set
   // that small until #355.
   await expect(page.getByText("every spectrum drawn (4)")).toBeVisible();
+
+  // #468: a wavenumber axis runs high to low, as IR software draws it.
+  await expect.poll(() => xRange(page, "spectra-plot")).toEqual([1500, 1000]);
+  await outline.getByRole("button", { name: /^PCA/ }).first().dblclick();
+  await expect.poll(() => xRange(page, "loadings-plot")).toEqual([1500, 1000]);
+
+  // The later tests in this file count the canvas's nodes: the PCA goes again.
+  await page.request.put("/api/pipelines/current", {
+    headers: { ...auth, "Content-Type": "application/json" },
+    data: { nodes },
+  });
 });
+
+/** The drawn x range of a Plotly plot, ends rounded to whole units. */
+async function xRange(page: Page, testId: string) {
+  return page.getByTestId(testId).evaluate((host) => {
+    const plot = host.querySelector(".js-plotly-plot") ?? host;
+    const range = (plot as unknown as { _fullLayout?: { xaxis: { range: number[] } } })._fullLayout
+      ?.xaxis.range;
+    return range?.map(Math.round) ?? null;
+  });
+}
 
 test("confirming the preview opens the dataset, and nothing is committed before", async ({
   page,
@@ -124,6 +178,13 @@ test("confirming the preview opens the dataset, and nothing is committed before"
   // project is no longer empty and the canvas has somewhere to start.
   await page.getByRole("button", { name: "Pipeline", exact: true }).click();
   await expect(page.locator(".react-flow__node")).toHaveCount(1);
+
+  // #432: no banner left from before the import, and Run can start - a
+  // source alone draws its spectra.
+  await expect(page.getByRole("alert")).toHaveCount(0);
+  const run = page.getByRole("button", { name: "Run pipeline" });
+  await expect(run).toBeEnabled();
+  await expect(run).not.toHaveAttribute("title");
 });
 
 /** #175. A step added from the drop menu had its position only in the tab:
@@ -199,13 +260,13 @@ test("a MAT-file previews its matrix, turned the right way, and another can be c
     path.resolve(import.meta.dirname, "../../tests/fixtures/readers/mat/mlnir_slice.mat"),
   );
   await expect(page.getByText("mlnir_slice.mat")).toBeVisible();
-  await expect(page.getByLabel("Matrix")).toHaveValue("matrixXNirSpectrumData");
+  await expect(page.getByLabel("Matrix", { exact: true })).toHaveValue("matrixXNirSpectrumData");
   await expect(page.getByLabel("Orientation")).toHaveValue("samples_in_columns");
   await expect(page.getByLabel("Axis from")).toHaveValue("matrixXNirSpectrumDataAxis");
   await expect(page.getByText("matrixYNirPropertyDensityNormalized")).toBeVisible();
   await expect(page.getByRole("button", { name: "Import 12 × 53" })).toBeVisible();
 
-  await page.getByLabel("Matrix").selectOption("matrixXNirSpectrumDerivative");
+  await page.getByLabel("Matrix", { exact: true }).selectOption("matrixXNirSpectrumDerivative");
   await expect(page.getByRole("button", { name: "Import 12 × 52" })).toBeVisible();
   await expect(page.getByLabel("Axis from")).toHaveValue("matrixXNirSpectrumDerivativeAxis");
   await page.getByRole("button", { name: "Cancel" }).click();
@@ -265,4 +326,36 @@ test("a connector dropped near the bottom opens a menu that fits", async ({ page
   const box = (await last.boundingBox())!;
   expect(box.y + box.height).toBeLessThanOrEqual(page.viewportSize()!.height);
   await last.click({ trial: true, timeout: 2_000 });
+});
+
+test("an empty project opens either example, with its licence beside it (#418)", async ({ page }) => {
+  // Each in a project of its own, so this project stays as the tests above
+  // leave it; the server is put back on it afterwards.
+  test.setTimeout(120_000);
+  const auth = { Authorization: "Bearer e2e-token" };
+  const json = { ...auth, "Content-Type": "application/json" };
+  const first = (await (await page.request.get("/api/projects", { headers: auth })).json())[0];
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const folders: string[] = [];
+  try {
+    for (const [title, dataset, licence] of [
+      ["Tecator meat, NIR", /^tecator/, /Tecator's permission/],
+      ["Quadram minced meat, mid-IR", /^meat/, /CC0-1\.0/],
+    ] as const) {
+      const folder = await mkdtemp(path.join(tmpdir(), "cw-example-"));
+      folders.push(folder);
+      const made = await page.request.post("/api/projects", { headers: json, data: { path: folder, name: "example" } });
+      expect(made.status()).toBe(201);
+      await page.goto("/?token=e2e-token");
+      await expect(page.getByRole("heading", { name: "This project is empty" })).toBeVisible();
+      const examples = page.getByRole("region", { name: "Or open an example" });
+      await expect(examples).toContainText(licence);
+      await examples.getByRole("button", { name: `Open ${title}` }).click();
+      await expect(outline.getByRole("button", { name: dataset }).first()).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByRole("tab", { name: dataset })).toBeVisible();
+    }
+  } finally {
+    await page.request.post("/api/projects/open", { headers: json, data: { path: first.directory } });
+    for (const folder of folders) await rm(folder, { recursive: true, force: true });
+  }
 });

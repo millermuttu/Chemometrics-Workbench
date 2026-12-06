@@ -33,7 +33,7 @@ test("the classification example, step by step", async ({ page }) => {
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(node(page, "PLS-DA 5 LV")).toHaveCount(1);
   await outline(page).getByRole("button", { name: /^K-fold 10/ }).first().dblclick();
-  await apply(page, { "Stratify By": "meat" });
+  await apply(page, { "Stratify by": "meat" });
   await canvas(page);
   await expect(page.getByTestId("node-complete")).toHaveCount(4, { timeout: 120_000 });
   await shoot(page, "ex-meat-pipeline");

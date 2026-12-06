@@ -57,7 +57,7 @@ export class ApiError extends Error {
  * (CannotLoad has no retry loop, for a 401 above all), and a POST that failed
  * midway is not one to send twice. A server that is really gone still says so,
  * a third of a second later. */
-async function send(path: string, init: RequestInit = {}): Promise<Response> {
+export async function send(path: string, init: RequestInit = {}): Promise<Response> {
   const attempts = (init.method ?? "GET").toUpperCase() === "GET" ? 3 : 1;
   for (let attempt = 1; ; attempt += 1) {
     try {
@@ -76,6 +76,8 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await send(path, init);
   if (!response.ok) throw await failure(response);
+  // A delete answers 204 with no body (#414).
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 

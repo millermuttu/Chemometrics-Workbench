@@ -120,7 +120,7 @@ export default defineConfig({
   projects: [
     {
       name: "seeded",
-      testIgnore: /(empty|runs|walkthrough|docs-examples|docs-classification|docs-validation|docs-comparison)\.spec\.ts/,
+      testIgnore: /(empty|runs|walkthrough|docs-examples|docs-classification|docs-validation|docs-comparison|exit-run)\.spec\.ts/,
       use: { baseURL: "http://127.0.0.1:8765" },
     },
     { name: "empty", testMatch: /empty\.spec\.ts/, use: { baseURL: "http://127.0.0.1:8766" } },
@@ -160,6 +160,12 @@ export default defineConfig({
       testMatch: /docs-comparison\.spec\.ts/,
       use: { baseURL: "http://127.0.0.1:8772" },
     },
+    {
+      // Phase 8's exit run (#424): an empty project, left for a new one.
+      name: "exit",
+      testMatch: /exit-run\.spec\.ts/,
+      use: { baseURL: "http://127.0.0.1:8773" },
+    },
   ],
   webServer: [
     serve("seeded", "8765", ""),
@@ -170,5 +176,6 @@ export default defineConfig({
     serve("classification", "8770", "--empty"),
     serve("validation", "8771", "--empty"),
     serve("comparison", "8772", "--empty"),
+    serve("exit", "8773", "--empty"),
   ],
 });

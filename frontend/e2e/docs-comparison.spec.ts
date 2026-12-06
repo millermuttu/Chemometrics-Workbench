@@ -51,7 +51,7 @@ test("the model comparison example, step by step", async ({ page }) => {
     ["PLS 5 LV", { Target: "fat" }, "PLS on fat 5 components"],
     ["Ridge α1", { Target: "fat", Alpha: "3e-5" }, "Ridge on fat"],
     ["Elastic Net α1", { Target: "fat", Alpha: "0.001" }, "Elastic Net on fat"],
-    ["OPLS 1+1", { Target: "fat", "N Orthogonal": "4" }, "OPLS on fat 5 components"],
+    ["OPLS 1+1", { Target: "fat", "N orthogonal": "4" }, "OPLS on fat 5 components"],
     ["SVR rbf 5 PC", { Target: "fat", C: "50" }, "SVR on fat 5 components"],
   ] as const) {
     await outline(page).getByRole("button", { name: new RegExp(label.replace("+", "\\+")) }).first().dblclick();

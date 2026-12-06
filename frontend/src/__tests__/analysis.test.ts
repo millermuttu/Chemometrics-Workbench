@@ -22,6 +22,7 @@ import {
   leverageTraces,
   loadingsTraces,
   outliers,
+  outliersFor,
   bandTraces,
   permutationFigure,
   predictedTraces,
@@ -29,7 +30,7 @@ import {
   parameterSymbol,
   rmsecvTrace,
   sPlotTrace,
-  scoresTrace,
+  scoresTraces,
   selectionTraces,
   thresholdSelection,
   varianceFigure,
@@ -77,22 +78,38 @@ describe("the T² ellipse", () => {
 });
 
 describe("the scores plot", () => {
-  const trace = scoresTrace(pca, 0, 1, theme);
+  const traces = scoresTraces(pca, 0, 1, theme);
+  const limit = pca.diagnostics.hotelling_t2_limit;
 
   it("plots the components asked for, and names every point", () => {
-    expect(trace.x).toEqual(pca.scores.map((row) => row[0]));
-    expect(trace.y).toEqual(pca.scores.map((row) => row[1]));
-    expect((trace.text as string[])[0]).toBe(pca.samples[0].sample_id);
-    expect(String(trace.hovertemplate)).toContain("%{text}");
+    const x = traces.flatMap((trace) => trace.x).sort();
+    expect(x).toEqual(pca.scores.map((row) => row[0]).sort());
+    expect(traces.flatMap((trace) => trace.text)).toContain(pca.samples[0].sample_id);
+    traces.forEach((trace) => expect(String(trace.hovertemplate)).toContain("%{text}"));
   });
 
-  it("marks a sample beyond the served limit in --stale, off the data palette", () => {
-    const colours = (trace.marker as { color: string[] }).color;
-    pca.diagnostics.hotelling_t2.forEach((value, index) => {
-      const expected = value > pca.diagnostics.hotelling_t2_limit ? theme.stale : theme.series[0];
-      expect(colours[index]).toBe(expected);
+  it("puts samples beyond the served limit in their own --stale entry", () => {
+    const beyond = traces.find((trace) => trace.name === "beyond T² limit")!;
+    expect(beyond.marker.color).toBe(theme.stale);
+    const ids = pca.samples
+      .filter((_, index) => pca.diagnostics.hotelling_t2[index] > limit)
+      .map((sample) => sample.sample_id);
+    expect(beyond.text).toEqual(ids);
+    expect(traces.find((trace) => trace.name === "within T² limit")!.marker.color).toBe(theme.series[0]);
+  });
+
+  it("colours a classifier's samples by class, outlining the ones beyond the limit", () => {
+    const classes = ["a", "b"];
+    const observed = pca.samples.map((_, index) => index % 2);
+    const classified = { ...pca, classification: { classes, observed_class: observed } } as typeof pca;
+    const byClass = scoresTraces(classified, 0, 1, theme);
+    expect(byClass.map((trace) => trace.name)).toEqual(classes);
+    expect(byClass[1].marker.color).toBe(theme.series[1]);
+    const widths = byClass[0].marker.line.width as number[];
+    byClass[0].text.forEach((id, point) => {
+      const row = pca.samples.findIndex((sample) => sample.sample_id === id);
+      expect(widths[point]).toBe(pca.diagnostics.hotelling_t2[row] > limit ? 1.5 : 0);
     });
-    expect(colours).toContain(theme.stale);
   });
 });
 
@@ -374,6 +391,18 @@ describe("the outlier plots (#278)", () => {
     expect(points.text).not.toContain(pca.samples[2].sample_id);
     expect(points.text[2]).toBe(pca.samples[3].sample_id);
     expect(points.marker.color[2]).toBe(theme.stale);
+  });
+
+  it("uses an outlier block only for the result it was computed on (#442)", () => {
+    const block = served.outliers!;
+    expect(outliersFor(served, block)).toBe(block);
+    // After an exclusion the result is refetched with one sample fewer while
+    // the block is still the old one: its last flag points past the end.
+    const fewer: PcaPayload = { ...served, n_samples: n - 1, samples: pca.samples.slice(0, n - 1) };
+    expect(outliersFor(fewer, block)).toBeUndefined();
+    const flaggedLast = { ...block, flags: [{ index: n - 1, rules: ["t2" as const], n_rules: 1 }] };
+    expect(outliersFor({ ...served, samples: pca.samples.slice(0, n - 1) }, flaggedLast)).toBeUndefined();
+    expect(outliersFor(served, undefined)).toBeUndefined();
   });
 
   it("draws nothing for a PCA, which has no residuals", () => {

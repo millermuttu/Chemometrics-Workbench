@@ -1,5 +1,5 @@
 import Plotly from "plotly.js-gl2d-dist-min";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import {
   useCoefficients,
@@ -28,6 +28,7 @@ import {
   influenceTraces,
   iplsFigure,
   leverageTraces,
+  markedTrace,
   loadingsTraces,
   outliers,
   predictedTraces,
@@ -35,19 +36,30 @@ import {
   parameterSymbol,
   rmsecvTrace,
   sPlotTrace,
-  scoresTrace,
+  scoresTraces,
   selectionTraces,
   thresholdSelection,
   bandTraces,
   permutationFigure,
   varianceFigure,
   vipFigure,
+  outliersFor,
 } from "@/plot/analysis";
-import { PLOT_CONFIG, axisLayout, baseLayout, readTheme } from "@/plot/theme";
+import {
+  PLOT_CONFIG,
+  ThemeName,
+  axisLayout,
+  spectralAxis,
+  baseLayout,
+  readTheme,
+  type PlotTheme,
+} from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
+import { formatNumber } from "@/format";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
 import { CannotLoad } from "@/states/CannotLoad";
+import { NotRun, notRun } from "@/states/NotRun";
 
 /** One analysis tab, a grid of titled panels - the artboard's answer to open
  * design question 11.1, and the layout Phase 2's predicted-vs-measured panel
@@ -63,30 +75,59 @@ function usePlot(
     layout: Record<string, unknown>;
   },
   deps: unknown[],
+  /** Called with the x of a clicked point (#439). Read through a ref, so it
+   * is bound once, when Plotly has made the div an event source. */
+  onClick?: (x: number) => void,
 ) {
   const host = useRef<HTMLDivElement>(null);
+  const themeName = useContext(ThemeName);
+  const click = useRef(onClick);
+  click.current = onClick;
   useLayoutEffect(() => {
     const element = host.current;
     if (!element) return;
     const theme = readTheme(element);
     const { data, layout } = build(theme);
-    void Plotly.react(element, data, { ...baseLayout(theme), ...layout }, PLOT_CONFIG);
-    return () => Plotly.purge(element);
+    void Plotly.react(element, data, { ...baseLayout(theme), ...layout }, PLOT_CONFIG).then(() => {
+      const node = element as HTMLDivElement & {
+        on?: (event: string, handler: (event: { points: { x?: unknown }[] }) => void) => void;
+      };
+      if (!click.current || node.dataset.clickBound) return;
+      node.dataset.clickBound = "yes";
+      node.on?.("plotly_click", (event) => {
+        const x = event.points[0]?.x;
+        if (typeof x === "number") click.current?.(x);
+      });
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, deps);
+  }, [...deps, themeName]);
+  // #428: purged on unmount only. Purging on every change made each redraw a
+  // new WebGL context, and past the browser's limit (about 16) it dropped the
+  // oldest live one - the panels at the top of the tab went blank.
+  useEffect(() => {
+    const element = host.current;
+    return () => {
+      if (element) Plotly.purge(element);
+    };
+  }, []);
   return host;
 }
+
+/** One legend style for every multi-trace plot (#436): a row above the plot. */
+const LEGEND = { orientation: "h", y: 1.02, yanchor: "bottom", x: 0, font: { size: 9.5 } } as const;
 
 function Scores({ pca }: { pca: PcaPayload }) {
   const [x, setX] = useState(0);
   const [y, setY] = useState(1);
   const host = usePlot(
     (theme) => ({
-      data: [ellipseTrace(pca, x, y, theme), scoresTrace(pca, x, y, theme)],
+      data: [ellipseTrace(pca, x, y, theme), ...scoresTraces(pca, x, y, theme)],
       layout: {
         xaxis: axisLayout(theme, `${componentName(pca, x)} (${(pca.explained_variance_ratio[x] * 100).toFixed(1)}%)`),
         yaxis: axisLayout(theme, `${componentName(pca, y)} (${(pca.explained_variance_ratio[y] * 100).toFixed(1)}%)`),
         margin: { l: 48, r: 12, t: 8, b: 38 },
+        showlegend: true,
+        legend: LEGEND,
       },
     }),
     [pca, x, y],
@@ -125,6 +166,7 @@ function Scores({ pca }: { pca: PcaPayload }) {
           {choose(y, setY, "Scores y axis")}
           <span className="mono" style={{ fontSize: 9.5, color: "var(--ink3)" }}>
             Hotelling T² {Math.round((1 - pca.diagnostics.alpha) * 100)}%
+            {pca.classification?.observed_class ? " · outlined beyond it" : ""}
           </span>
         </span>
       }
@@ -141,9 +183,12 @@ function Loadings({ pca }: { pca: PcaPayload }) {
     (theme) => ({
       data: loadingsTraces(pca, components, theme),
       layout: {
-        xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+        xaxis: spectralAxis(theme, pca.loadings.axis),
         yaxis: axisLayout(theme, "Loading"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
+        // #436: more than one line says which is which.
+        showlegend: count > 1,
+        legend: LEGEND,
       },
     }),
     [pca, count],
@@ -216,7 +261,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
         ],
         layout: {
           shapes: figure.shapes,
-          xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+          xaxis: spectralAxis(theme, pca.loadings.axis),
           yaxis: { ...axisLayout(theme, "VIP"), rangemode: "tozero" },
           margin: { l: 48, r: 12, t: 8, b: 38 },
         },
@@ -246,10 +291,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
       return {
         data: trace ? [...band, trace] : [],
         layout: {
-          xaxis: axisLayout(
-            theme,
-            folded?.axis ? `${folded.axis.kind} (${folded.axis.unit ?? ""})` : "",
-          ),
+          xaxis: spectralAxis(theme, folded?.axis),
           yaxis: axisLayout(theme, "Coefficient"),
           margin: { l: 48, r: 12, t: 8, b: 38 },
         },
@@ -391,7 +433,6 @@ function SelectVariables({
   const [error, setError] = useState<string | null>(null);
   const host = usePlot(
     (theme) => {
-      const label = `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`;
       const margin = { l: 48, r: 12, t: 8, b: 38 };
       if (basis === "cars" && carsQuery.data) {
         return {
@@ -410,7 +451,7 @@ function SelectVariables({
           data: figure.data,
           layout: {
             shapes: figure.shapes,
-            xaxis: axisLayout(theme, label),
+            xaxis: spectralAxis(theme, pca.loadings.axis),
             yaxis: { ...axisLayout(theme, "RMSECV"), rangemode: "tozero" },
             margin,
           },
@@ -418,7 +459,7 @@ function SelectVariables({
       }
       return {
         data: selectionTraces(pca, selected, theme),
-        layout: { xaxis: axisLayout(theme, label), yaxis: axisLayout(theme, "Mean"), margin },
+        layout: { xaxis: spectralAxis(theme, pca.loadings.axis), yaxis: axisLayout(theme, "Mean"), margin },
       };
     },
     [pca, basis, ipls.data, carsQuery.data, selected.join(",")],
@@ -694,7 +735,7 @@ function Contributions({ pca, sample }: { pca: PcaPayload; sample: number | null
     (theme) => ({
       data: payload ? [contributionTrace(payload, which, theme)] : [],
       layout: {
-        xaxis: axisLayout(theme, `${pca.loadings.axis.kind} (${pca.loadings.axis.unit ?? ""})`),
+        xaxis: spectralAxis(theme, pca.loadings.axis),
         yaxis: axisLayout(theme, which === "spe" ? "e²" : "T² contribution"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
       },
@@ -751,7 +792,7 @@ function Contributions({ pca, sample }: { pca: PcaPayload; sample: number | null
  * and Q² really are missing above a split and SEC really is missing when
  * `n - A - 1 <= 0`, so printing 0.0000 would assert something false. */
 function metric(value: number | undefined, digits = 4) {
-  return value === undefined ? "—" : value.toFixed(digits);
+  return value === undefined ? "—" : formatNumber(value, digits);
 }
 
 /** One row of the panel grid. It keeps a plot's height once the grid has
@@ -767,12 +808,31 @@ const RULE_LABELS: Record<OutlierRule, string> = {
   robust: "robust distance",
 };
 
-function Influence({ pca }: { pca: PcaPayload }) {
+/** The samples ticked in Flagged samples and the one hovered there, by
+ * sample id (#435), so both outlier plots can ring them. */
+interface Marked {
+  ticked: Set<string>;
+  hovered: string | null;
+}
+
+function withMarked(
+  traces: ReturnType<typeof influenceTraces>,
+  marked: Marked,
+  theme: PlotTheme,
+) {
+  return [
+    ...traces,
+    markedTrace(traces, marked.ticked, "Ticked", theme.ink),
+    markedTrace(traces, new Set(marked.hovered ? [marked.hovered] : []), "Hovered", theme.ink3),
+  ];
+}
+
+function Influence({ pca, marked }: { pca: PcaPayload; marked: Marked }) {
   // #335: a classifier's samples are measured against their own class's limits.
   const wise = Boolean(pca.outliers?.classwise);
   const host = usePlot(
     (theme) => ({
-      data: influenceTraces(pca, theme),
+      data: withMarked(influenceTraces(pca, theme), marked, theme),
       layout: {
         xaxis: axisLayout(theme, wise ? "T² / own class's limit" : "Hotelling T²"),
         yaxis: axisLayout(theme, wise ? "Q / own class's limit" : "Q (SPE)"),
@@ -780,7 +840,7 @@ function Influence({ pca }: { pca: PcaPayload }) {
         margin: { l: 52, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, marked],
   );
   return (
     <Panel title={wise ? "Influence, by class" : "Influence"} note={`α = ${pca.diagnostics.alpha}`}>
@@ -789,17 +849,17 @@ function Influence({ pca }: { pca: PcaPayload }) {
   );
 }
 
-function LeverageResidual({ pca }: { pca: PcaPayload }) {
+function LeverageResidual({ pca, marked }: { pca: PcaPayload; marked: Marked }) {
   const host = usePlot(
     (theme) => ({
-      data: leverageTraces(pca, theme),
+      data: withMarked(leverageTraces(pca, theme), marked, theme),
       layout: {
         xaxis: axisLayout(theme, "Leverage"),
         yaxis: axisLayout(theme, "Studentised residual"),
         margin: { l: 52, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, marked],
   );
   const caveat = pca.outliers?.caveats.residual ?? pca.outliers?.caveats.leverage;
   return (
@@ -823,15 +883,21 @@ function Flags({
   picked,
   onPick,
   onExcluded,
+  ticked,
+  setTicked,
+  onHover,
 }: {
   pca: PcaPayload;
   picked: number | null;
   onPick: (index: number) => void;
   /** Called once the derived version exists, to run the pipeline on it (#279). */
   onExcluded?: () => void;
+  /** Ticked rows, by dataset row: what an exclusion is made of (#279). Held
+   * by the outlier row so the plots beside it can ring them (#435). */
+  ticked: Set<number>;
+  setTicked: React.Dispatch<React.SetStateAction<Set<number>>>;
+  onHover: (index: number | null) => void;
 }) {
-  // Ticked rows, by dataset row: what an exclusion is made of (#279).
-  const [ticked, setTicked] = useState<Set<number>>(new Set());
   const exclude = useExcludeSamples();
   const block = pca.outliers;
   if (!block) return null;
@@ -848,12 +914,14 @@ function Flags({
       {/* Flagging is the diagnostics' job; leaving a sample out is the user's
           (outliers.md section 1). It writes a derived version, as the dataset
           table's exclusion does, and the pipeline reruns on it. */}
-      {ticked.size > 0 ? (
-        <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--rule2)" }}>
+      {/* #435: always there, so ticking the first row does not move the rest
+          from under the pointer. */}
+      <div style={{ padding: "6px 12px", borderBottom: "1px solid var(--rule2)" }}>
           <button
             type="button"
             className="btn"
-            disabled={exclude.isPending}
+            disabled={exclude.isPending || ticked.size === 0}
+            title={ticked.size === 0 ? "Tick the samples to leave out" : undefined}
             onClick={() =>
               exclude.mutate(
                 {
@@ -870,10 +938,9 @@ function Flags({
               )
             }
           >
-            Exclude {ticked.size} and rerun
+            {ticked.size === 0 ? "Exclude and rerun" : `Exclude ${ticked.size} and rerun`}
           </button>
-        </div>
-      ) : null}
+      </div>
       {exclude.error ? (
         <p role="alert" className="mono" style={{ margin: "4px 12px", fontSize: 10, color: "var(--fail)" }}>
           {exclude.error.message}
@@ -907,13 +974,12 @@ function Flags({
                   key={sample.index}
                   data-testid="flag-row"
                   data-index={sample.index}
-                  role="button"
-                  tabIndex={0}
-                  aria-pressed={picked === sample.index}
+                  // #421: the row is clicked with the mouse; from the
+                  // keyboard, its sample is the button (a row holding the
+                  // checkbox cannot also be one).
                   onClick={() => onPick(sample.index)}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" || event.key === " ") onPick(sample.index);
-                  }}
+                  onMouseEnter={() => onHover(sample.index)}
+                  onMouseLeave={() => onHover(null)}
                   style={{
                     cursor: "pointer",
                     background: picked === sample.index ? "var(--sunken)" : undefined,
@@ -929,7 +995,17 @@ function Flags({
                     />
                   </td>
                   <td className="mono" style={{ color: "var(--ink)" }}>
-                    {sample.sample_id}
+                    <button
+                      type="button"
+                      className="cellbtn"
+                      aria-pressed={picked === sample.index}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        onPick(sample.index);
+                      }}
+                    >
+                      {sample.sample_id}
+                    </button>
                   </td>
                   <td className="mono" data-testid="flag-count">
                     {flag.n_rules}
@@ -963,7 +1039,17 @@ function OutlierRow({
   onRun?: () => void;
 }) {
   const query = useOutliers(nodeId, true);
-  if (!query.data) {
+  const block = outliersFor(pca, query.data);
+  const [ticked, setTicked] = useState<Set<number>>(new Set());
+  const [hovered, setHovered] = useState<number | null>(null);
+  const marked = useMemo<Marked>(
+    () => ({
+      ticked: new Set([...ticked].map((index) => pca.samples[index]?.sample_id ?? "")),
+      hovered: hovered === null ? null : (pca.samples[hovered]?.sample_id ?? null),
+    }),
+    [ticked, hovered, pca],
+  );
+  if (!block) {
     return (
       <div data-testid="outliers-row" style={ROW}>
         <Panel title="Outliers">
@@ -974,14 +1060,22 @@ function OutlierRow({
       </div>
     );
   }
-  const diagnosed = { ...pca, outliers: query.data };
+  const diagnosed = { ...pca, outliers: block };
   return (
     <div data-testid="outliers-row" style={ROW}>
-      <Influence pca={diagnosed} />
-      {query.data.studentised_residuals !== null || query.data.caveats.residual ? (
-        <LeverageResidual pca={diagnosed} />
+      <Influence pca={diagnosed} marked={marked} />
+      {block.studentised_residuals !== null || block.caveats.residual ? (
+        <LeverageResidual pca={diagnosed} marked={marked} />
       ) : null}
-      <Flags pca={diagnosed} picked={picked} onPick={onPick} onExcluded={onRun} />
+      <Flags
+        pca={diagnosed}
+        picked={picked}
+        onPick={onPick}
+        onExcluded={onRun}
+        ticked={ticked}
+        setTicked={setTicked}
+        onHover={setHovered}
+      />
     </div>
   );
 }
@@ -1013,12 +1107,53 @@ function PredictedVsMeasured({ pca }: { pca: PcaPayload }) {
   );
 }
 
-function RmsecvCurve({ pca }: { pca: PcaPayload }) {
+/** The fewest components whose RMSECV is within one standard deviation of
+ * the curve's lowest (#439), the spread being the folds' at that lowest, as
+ * docs/examples/pls.md teaches. Undefined for a curve that is not over
+ * components or a result served before the spread was. */
+export function oneSdChoice(pca: PcaPayload): number | undefined {
+  const curve = pca.tuning_curve;
+  const spread = pca.metrics?.rmsecv_std_at_min;
+  if (!curve || spread === undefined || curve.parameter !== "components") return undefined;
+  const scores = curve.scores.filter((score): score is number => score !== null);
+  if (!scores.length) return undefined;
+  const lowest = Math.min(...scores);
+  const index = curve.scores.findIndex((score) => score !== null && score <= lowest + spread);
+  return index < 0 ? undefined : curve.values[index];
+}
+
+function RmsecvCurve({
+  pca,
+  onPick,
+}: {
+  pca: PcaPayload;
+  /** #439: a point on a components curve sets the node to it and reruns. */
+  onPick?: (components: number) => void;
+}) {
   const curve = pca.tuning_curve;
   const metric = (curve?.metric ?? "rmsecv").toUpperCase();
+  const pickable = Boolean(
+    onPick && curve && (curve.parameter === "components" || curve.parameter === "orthogonal components"),
+  );
+  const rule = oneSdChoice(pca);
   const host = usePlot(
     (theme) => ({
-      data: [rmsecvTrace(pca, theme)],
+      data: [
+        rmsecvTrace(pca, theme),
+        ...(rule !== undefined && curve
+          ? [
+              {
+                type: "scattergl",
+                mode: "markers",
+                name: "one SD",
+                x: [rule],
+                y: [curve.scores[curve.values.indexOf(rule)]],
+                marker: { size: 13, color: "rgba(0,0,0,0)", line: { width: 2, color: theme.ink } },
+                hovertemplate: `fewest within one SD of the lowest: ${rule}<extra></extra>`,
+              },
+            ]
+          : []),
+      ],
       layout: {
         // #373: against the model's own parameter, on a log axis when its
         // grid is log-spaced, with the value fitted marked.
@@ -1031,7 +1166,13 @@ function RmsecvCurve({ pca }: { pca: PcaPayload }) {
         margin: { l: 48, r: 12, t: 8, b: 38 },
       },
     }),
-    [pca],
+    [pca, rule],
+    pickable
+      ? (x) => {
+          const components = curve!.parameter === "orthogonal components" ? x + 1 : x;
+          if (x !== curve!.chosen) onPick!(components);
+        }
+      : undefined,
   );
   // The minimum is reported, never chosen: §9 and §15 say picking the value
   // there and then quoting that minimum as the model's expected error is
@@ -1043,14 +1184,20 @@ function RmsecvCurve({ pca }: { pca: PcaPayload }) {
     : undefined;
   const note =
     curve && best !== undefined
-      ? `fitted at ${symbol} = ${curve.chosen} · lowest at ${symbol} = ${best}`
+      ? `fitted at ${symbol} = ${curve.chosen} · lowest at ${symbol} = ${best}${
+          rule !== undefined ? ` · one SD at ${symbol} = ${rule}` : ""
+        }${pickable ? " · click a point to fit it" : ""}`
       : // #376: cross-validated, but with nothing to tune - an MLR.
         pca.metrics?.rmsecv !== undefined
         ? "no parameter to tune"
         : "needs a split";
   return (
     <Panel title={metric} note={note} width={340}>
-      <div ref={host} data-testid="rmsecv-plot" style={{ flex: 1, minHeight: 0 }} />
+      <div
+        ref={host}
+        data-testid="rmsecv-plot"
+        style={{ flex: 1, minHeight: 0, cursor: pickable ? "pointer" : undefined }}
+      />
     </Panel>
   );
 }
@@ -1098,9 +1245,11 @@ function PermutationTest({ pca }: { pca: PcaPayload }) {
         className="mono"
         style={{ display: "flex", alignItems: "center", gap: 6, padding: "4px 10px", fontSize: 10 }}
       >
+        <label htmlFor="permutation-count">Permutations</label>
         <input
-          aria-label="Permutations"
+          id="permutation-count"
           value={count}
+          inputMode="numeric"
           onChange={(event) => setCount(event.target.value)}
           style={{ width: 48 }}
         />
@@ -1120,7 +1269,18 @@ function PermutationTest({ pca }: { pca: PcaPayload }) {
           {failed ?? start.error?.message}
         </p>
       ) : null}
-      <div ref={host} data-testid="permutation-plot" style={{ flex: 1, minHeight: 0 }} />
+      {/* #440: no empty axes before it has run; the plot keeps its node so
+          it draws in place once there is a result. */}
+      {result.data ? null : (
+        <div className="empty" data-testid="permutation-empty" style={{ padding: 12 }}>
+          Not run yet. It refits the model on shuffled responses, so it takes a while.
+        </div>
+      )}
+      <div
+        ref={host}
+        data-testid="permutation-plot"
+        style={{ flex: 1, minHeight: 0, display: result.data ? undefined : "none" }}
+      />
     </Panel>
   );
 }
@@ -1178,9 +1338,11 @@ export function ConfusionMatrix({ pca }: { pca: PcaPayload }) {
   const classification = pca.classification;
   if (!classification) return null;
   const sets: [string, string][] = [
-    ["calibration", "Calibration"],
+    // #436: the honest estimate first, where the panel opens; the
+    // calibration table, fitted on the rows it scores, last.
     ["cross_validation", "Cross-validated"],
     ["held_out", "Held out (fold 0)"],
+    ["calibration", "Calibration"],
   ];
   const { classes } = classification;
   return (
@@ -1320,7 +1482,16 @@ function SaveModel({ nodeId, title }: { nodeId: string; title: string }) {
         data-testid="model-name"
         value={value}
         onChange={(event) => setName(event.target.value)}
-        style={{ width: 150 }}
+        // #430: drawn as a field, so it does not read as the title twice.
+        style={{
+          width: 150,
+          height: 24,
+          padding: "0 6px",
+          border: "1px solid var(--rule)",
+          borderRadius: 3,
+          background: "var(--surface)",
+          color: "var(--ink)",
+        }}
       />
       <button type="submit" data-testid="save-model" disabled={save.isPending || !value.trim()}>
         {save.isPending ? "Saving…" : "Save model"}
@@ -1562,18 +1733,28 @@ export function AnalysisResults({
   nodeId,
   title,
   onRun,
+  onApplySpec,
 }: {
   nodeId: string;
   title: string;
   /** Starts a run the shell tracks, after an exclusion from the flags table. */
   onRun?: () => void;
+  /** Writes this node's spec and runs it (#439). */
+  onApplySpec?: (spec: Record<string, unknown>) => void;
 }) {
   const results = useResults(nodeId);
+  const pipeline = usePipeline();
+  const spec = pipeline.data?.nodes.find((node) => node.id === nodeId)?.spec;
+  const pick =
+    onApplySpec && spec
+      ? (components: number) => onApplySpec({ ...spec, n_components: components })
+      : undefined;
   const [picked, setPicked] = useState<number | null>(null);
 
   // A node with no result answers 404, and this used to render as a loading
   // message that never resolved (#181). The server's sentence says what to do.
   if (results.isError) {
+    if (notRun(results.error)) return <NotRun title={title} onRun={onRun} />;
     return <CannotLoad error={results.error} />;
   }
   if (!results.data) {
@@ -1730,7 +1911,7 @@ export function AnalysisResults({
         {regression && (
           <div style={ROW}>
             {classification ? <ConfusionMatrix pca={pca} /> : <PredictedVsMeasured pca={pca} />}
-            <RmsecvCurve pca={pca} />
+            <RmsecvCurve pca={pca} onPick={pick} />
             <RegressionMetrics pca={pca} />
           </div>
         )}

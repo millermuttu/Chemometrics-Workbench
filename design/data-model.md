@@ -30,7 +30,8 @@ erDiagram
     EXPERIMENT ||--|| PIPELINE : "snapshots"
     EXPERIMENT }o--|| DATASET_VERSION : "runs against"
     EXPERIMENT ||--o{ RESOLVED_SPLIT : records
-    EXPERIMENT ||--o| METRICS : produces
+    EXPERIMENT ||--o| METRICS : "produces (headline)"
+    EXPERIMENT ||--o{ METRICS : "produces per estimator node (#434)"
     EXPERIMENT ||--o| ENVIRONMENT : captures
     EXPERIMENT ||--o{ MODEL : yields
 
@@ -87,6 +88,7 @@ erDiagram
         string dataset_content_hash
         enum status "pending, running, succeeded, failed, cancelled"
         string error "a failed run is still a result"
+        string name "optional, what the user called it (#414)"
     }
     RESOLVED_SPLIT {
         string node_id FK

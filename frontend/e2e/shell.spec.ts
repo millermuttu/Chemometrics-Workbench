@@ -21,6 +21,33 @@ test("the regions carry the artboard's measurements", async ({ page }) => {
   expect((await height(".status"))?.height).toBe(28);
 });
 
+/** #410: the handle resizes the wrapper; the panel inside must follow it, or
+ * widening leaves an empty band and narrowing clips the panel. */
+test("each panel fills its wrapper as its handle drags wider and narrower", async ({ page }) => {
+  await open(page);
+  const cases = [
+    { panel: ".side", grip: "Resize outline", step: 120 },
+    { panel: ".insp", grip: "Resize inspector", step: -120 },
+  ];
+  for (const { panel, grip, step } of cases) {
+    const handle = page.getByRole("separator", { name: grip });
+    for (const delta of [step, -2 * step]) {
+      const box = await handle.boundingBox();
+      if (!box) throw new Error(`no ${grip} handle`);
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + delta, y, { steps: 5 });
+      await page.mouse.up();
+      const inner = await page.locator(panel).first().boundingBox();
+      const wrapper = await page.locator(panel).first().locator("xpath=../..").boundingBox();
+      expect(inner?.width).toBeCloseTo(wrapper?.width ?? -1, 0);
+      expect(inner?.x).toBeCloseTo(wrapper?.x ?? -1, 0);
+    }
+  }
+});
+
 test("the outline previews into one transient tab and pins on a double click", async ({ page }) => {
   await open(page);
   const outline = page.getByRole("complementary", { name: "Project outline" });
@@ -28,14 +55,15 @@ test("the outline previews into one transient tab and pins on a double click", a
   await outline.getByRole("button", { name: /^SNV/ }).first().click();
   const tabs = page.getByRole("tab");
   await expect(tabs).toHaveCount(1);
-  await expect(tabs.first()).toHaveClass(/tr/);
+  // The transient style is on the tab's frame, which holds the tab and its close.
+  await expect(page.locator(".tab").first()).toHaveClass(/tr/);
 
   // A second preview replaces the first rather than adding to it.
   await outline.getByRole("button", { name: /MSC/ }).first().click();
   await expect(tabs).toHaveCount(1);
 
   await outline.getByRole("button", { name: /MSC/ }).first().dblclick();
-  await expect(tabs.first()).not.toHaveClass(/tr/);
+  await expect(page.locator(".tab").first()).not.toHaveClass(/tr/);
   await outline.getByRole("button", { name: /^SNV/ }).first().click();
   await expect(tabs).toHaveCount(2);
 });
@@ -48,7 +76,8 @@ test("tabs close, split and overflow into a searchable menu", async ({ page }) =
   test.setTimeout(120_000);
   await open(page);
   const outline = page.getByRole("complementary", { name: "Project outline" });
-  const rows = outline.getByRole("button");
+  // The rows themselves, not their rename and delete actions (#414).
+  const rows = outline.locator(".srow");
   const count = await rows.count();
   const overflow = page.getByRole("button", { name: /more tabs/ });
 
@@ -83,7 +112,8 @@ test("tabs close, split and overflow into a searchable menu", async ({ page }) =
   await expect(page.locator(".split .pane")).toHaveCount(2);
 
   const before = await page.getByRole("tab").count();
-  await page.getByRole("tab").first().getByRole("button").click();
+  // #421: the close is beside its tab, hidden from the accessibility tree.
+  await page.locator(".tab").first().locator(".tabx").click();
   await expect(page.getByRole("tab")).toHaveCount(before - 1);
 });
 
@@ -98,8 +128,28 @@ test("both themes are the artboard's palettes", async ({ page }) => {
     page.evaluate(() => getComputedStyle(document.querySelector(".app")!).getPropertyValue("--accent").trim());
 
   expect((await accent()).toUpperCase()).toBe("#0B6B62");
-  await page.getByRole("button", { name: "Dark", exact: true }).click();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
   expect((await accent()).toUpperCase()).toBe("#54BFAB");
+});
+
+/** #412: a moon offers the dark theme, a sun the light, named for what it does. */
+test("the theme toggle is an icon named for the theme it switches to", async ({ page }) => {
+  await open(page);
+  const app = page.locator(".app");
+  await expect(app).toHaveClass(/\bt-light\b/);
+  const toDark = page.getByRole("button", { name: "Switch to dark theme" });
+  await expect(toDark).toHaveAttribute("title", "Switch to dark theme");
+  await expect(toDark.locator("svg")).toHaveCount(1);
+  await toDark.click();
+  await expect(app).toHaveClass(/\bt-dark\b/);
+  const toLight = page.getByRole("button", { name: "Switch to light theme" });
+  await expect(toLight).toHaveAttribute("title", "Switch to light theme");
+  await toLight.click();
+  await expect(app).toHaveClass(/\bt-light\b/);
+  // The same height as the header's other buttons.
+  const height = async (name: string) =>
+    (await page.getByRole("button", { name }).boundingBox())?.height;
+  expect(await height("Switch to dark theme")).toBe(await height("Import…"));
 });
 
 test("without a token the shell says so, rather than loading forever", async ({ page }) => {
@@ -160,4 +210,85 @@ test("one read that fails at the network is tried again, not reported as a dead 
   await open(page);
   expect(failed).toBe(true);
   await expect(page.getByText("The workbench server is not answering")).toHaveCount(0);
+});
+
+/** #413: theme, both widths, both collapsed states and the open tabs survive a
+ * reload; a stored tab whose node has gone does not come back. */
+test("the layout and theme are as left after a reload", async ({ page }) => {
+  await open(page);
+  const outline = page.getByRole("complementary", { name: "Project outline" });
+  const width = async (panel: string) =>
+    Math.round((await page.locator(panel).first().boundingBox())?.width ?? -1);
+  const drag = async (grip: string, delta: number) => {
+    const box = (await page.getByRole("separator", { name: grip }).boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + delta, box.y + box.height / 2, { steps: 5 });
+    await page.mouse.up();
+  };
+
+  await drag("Resize outline", 80);
+  await drag("Resize inspector", -60);
+  const side = await width(".side");
+  const insp = await width(".insp");
+  expect(side).toBeGreaterThan(248);
+  expect(insp).toBeGreaterThan(292);
+  await outline.getByRole("button", { name: /^SNV/ }).first().dblclick();
+  await outline.getByRole("button", { name: /MSC/ }).first().dblclick();
+  await page.getByRole("button", { name: "Switch to dark theme" }).click();
+  const tabs = await page.getByRole("tab").allInnerTexts();
+  expect(tabs.length).toBe(2);
+
+  await page.reload();
+  await expect(page.locator(".app")).toHaveClass(/\bt-dark\b/);
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  expect(await page.getByRole("tab").allInnerTexts()).toEqual(tabs);
+  await expect(page.getByRole("tab").nth(1)).toHaveAttribute("aria-selected", "true");
+  expect(await width(".side")).toBe(side);
+  expect(await width(".insp")).toBe(insp);
+
+  await page.getByRole("button", { name: "Outline", exact: true }).click();
+  await page.getByRole("button", { name: "Inspector", exact: true }).click();
+  await expect(page.locator(".side.rail")).toHaveCount(1);
+  await expect(page.locator(".insp.rail")).toHaveCount(1);
+  await page.reload();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.locator(".side.rail")).toHaveCount(1);
+  await expect(page.locator(".insp.rail")).toHaveCount(1);
+
+  // A tab for a node the pipeline no longer has, as a deletion elsewhere
+  // would leave it: dropped, and the rest still open.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) => name.endsWith(":tabs"))!;
+    const stored = JSON.parse(localStorage.getItem(key)!);
+    stored.tabs.push({ id: "deleted_node", kind: "results", title: "PLS 9 LV · gone", transient: false });
+    stored.activeId = "deleted_node";
+    localStorage.setItem(key, JSON.stringify(stored));
+  });
+  await page.reload();
+  await expect(page.getByRole("tab")).toHaveCount(2);
+  await expect(page.getByRole("tab", { name: /gone/ })).toHaveCount(0);
+});
+
+test("a tab opened while the project is still loading stays open (#451)", async ({ page }) => {
+  // The stored tabs are restored once the models list arrives; hold it back
+  // until a tab has been opened, as a quick first click does.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  // The project's own record too: the tabs' storage key comes from it.
+  for (const url of ["**/api/models", "**/api/projects"]) {
+    await page.route(url, async (route) => {
+      await held;
+      await route.continue();
+    });
+  }
+  await page.goto("/?token=e2e-token");
+  await page.getByRole("button", { name: "Pipeline", exact: true }).click();
+  await expect(page.getByTestId("pipeline-canvas")).toBeVisible();
+
+  const models = page.waitForResponse("**/api/models");
+  release();
+  await models;
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  await expect(page.getByTestId("pipeline-canvas")).toBeVisible();
 });

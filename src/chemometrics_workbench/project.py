@@ -41,7 +41,7 @@ import uuid
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 from numpy.typing import NDArray
@@ -77,8 +77,13 @@ __all__ = [
     "DatasetEntry",
     "ProjectError",
     "add_dataset",
+    "apply_roles",
+    "class_label",
     "config_dir",
     "create_project",
+    "delete_experiment",
+    "delete_model",
+    "delete_version",
     "derive_roles",
     "derive_version",
     "forget_project",
@@ -94,6 +99,8 @@ __all__ = [
     "read_model",
     "read_models",
     "read_pipeline",
+    "read_role",
+    "resolve_inside",
     "write_array",
     "write_cache_index",
     "write_experiment",
@@ -558,7 +565,7 @@ def derive_version(
     path = Path(directory)
     dropped = sorted(set(exclude))
     if not dropped:
-        raise ProjectError("an exclusion names no samples.")
+        raise ProjectError("an exclusion names no samples: tick at least one sample to exclude.")
     outside = [row for row in dropped if not 0 <= row < parent.n_samples]
     if outside:
         raise ProjectError(
@@ -610,16 +617,72 @@ def role_of(version: DatasetVersion, column: str) -> ColumnRole:
     values - the rule `shell/classColumns.ts` applied before roles could be
     chosen - and a group otherwise.
     """
-    if column in version.targets:
-        return "target"
     if column in version.column_roles:
         return version.column_roles[column]
-    return "class" if len(set(version.metadata_columns[column])) >= 2 else "group"
+    return read_role(column, version.targets, version.metadata_columns)
 
 
-def _label(value: float) -> str:
+def read_role(
+    column: str, targets: dict[str, list[float]], metadata: dict[str, list[str]]
+) -> ColumnRole:
+    """The role a column has as a reader read it, before anyone chose one:
+    numeric reference values are a target, and a metadata column is a class
+    when it has two or more values and a group otherwise (#433: the import
+    preview shows this, so it names what the import will make)."""
+    if column in targets:
+        return "target"
+    return "class" if len(set(metadata[column])) >= 2 else "group"
+
+
+def class_label(value: float) -> str:
     """A reference value written as a class label: `1.0` is the class `1`."""
     return str(int(value)) if float(value).is_integer() else repr(float(value))
+
+
+def apply_roles(
+    targets: dict[str, list[float]],
+    metadata: dict[str, list[str]],
+    chosen: dict[str, Literal["class", "group"]],
+    ids: list[str],
+    changes: dict[str, ColumnRole],
+) -> tuple[dict[str, list[float]], dict[str, list[str]], dict[str, Literal["class", "group"]]]:
+    """Columns moved to the roles `changes` names: what a version's targets,
+    metadata and chosen roles become (#371). Shared by a derived version and
+    an import with roles chosen in the preview (#433), so the two cannot
+    disagree about what a role means.
+    """
+
+    targets = dict(targets)
+    metadata = dict(metadata)
+    chosen = dict(chosen)
+    for name, role in changes.items():
+        if role == "ignore":
+            targets.pop(name, None)
+            metadata.pop(name, None)
+            chosen.pop(name, None)
+        elif role == "target":
+            values: list[float] = []
+            for row, label in enumerate(metadata[name]):
+                try:
+                    values.append(float(label))
+                except ValueError:
+                    raise ProjectError(
+                        f"{name!r} cannot be a target: sample {ids[row]!r} has {label!r}, "
+                        "which is not a number."
+                    ) from None
+            targets[name] = values
+            del metadata[name]
+            chosen.pop(name, None)
+        else:
+            labels = metadata.get(name) or [class_label(value) for value in targets.pop(name)]
+            if role == "class" and len(set(labels)) < 2:
+                raise ProjectError(
+                    f"{name!r} cannot be a class: it has one value ({labels[0]!r} on every "
+                    "sample), and a classifier needs two to separate."
+                )
+            metadata[name] = labels
+            chosen[name] = "class" if role == "class" else "group"
+    return targets, metadata, chosen
 
 
 def derive_roles(
@@ -643,39 +706,14 @@ def derive_roles(
         )
     changes = {name: role for name, role in roles.items() if role_of(parent, name) != role}
     if not changes:
-        raise ProjectError("the roles chosen are the roles the columns already have.")
-
-    targets = dict(parent.targets)
-    metadata = dict(parent.metadata_columns)
-    chosen = dict(parent.column_roles)
+        raise ProjectError(
+            "the roles chosen are the roles the columns already have: change at least one "
+            "role, or cancel."
+        )
     ids = parent.sample_ids or [f"row {row + 1}" for row in range(parent.n_samples)]
-    for name, role in changes.items():
-        if role == "ignore":
-            targets.pop(name, None)
-            metadata.pop(name, None)
-            chosen.pop(name, None)
-        elif role == "target":
-            values: list[float] = []
-            for row, label in enumerate(metadata[name]):
-                try:
-                    values.append(float(label))
-                except ValueError:
-                    raise ProjectError(
-                        f"{name!r} cannot be a target: sample {ids[row]!r} has {label!r}, "
-                        "which is not a number."
-                    ) from None
-            targets[name] = values
-            del metadata[name]
-            chosen.pop(name, None)
-        else:
-            labels = metadata.get(name) or [_label(value) for value in targets.pop(name)]
-            if role == "class" and len(set(labels)) < 2:
-                raise ProjectError(
-                    f"{name!r} cannot be a class: it has one value ({labels[0]!r} on every "
-                    "sample), and a classifier needs two to separate."
-                )
-            metadata[name] = labels
-            chosen[name] = role
+    targets, metadata, chosen = apply_roles(
+        parent.targets, parent.metadata_columns, parent.column_roles, ids, changes
+    )
 
     entry = next(
         (e for e in read_datasets(path) if e.dataset.dataset_id == parent.dataset_id), None
@@ -888,6 +926,21 @@ def write_experiment(directory: str | os.PathLike[str], experiment: Experiment) 
         session.commit()
 
 
+def delete_experiment(directory: str | os.PathLike[str], experiment_id: str) -> bool:
+    """Remove one experiment's row (#414). False if there was none.
+
+    Rows only: the result files are the caller's to remove after this commits,
+    because which of them another run still needs is the executor's question.
+    """
+    with _session(Path(directory)) as session:
+        row = session.get(db.ExperimentRow, experiment_id)
+        if row is None:
+            return False
+        session.delete(row)
+        session.commit()
+    return True
+
+
 # --- The model registry ---------------------------------------------------
 
 
@@ -942,12 +995,54 @@ def write_model(directory: str | os.PathLike[str], model: Model) -> None:
     and returned its hash, and what lands here is the reference to it. A
     `Model` whose `artifact_path` pointed outside the project directory would
     break the promise that a project directory is self-contained, so the
-    caller resolves it inside — `api.py` does, through `_resolve_inside`.
+    caller resolves it inside — `api.py` does, through `resolve_inside`.
     """
     path = Path(directory)
     with _session(path) as session:
         session.merge(_model_row(model))
         session.commit()
+
+
+def delete_model(directory: str | os.PathLike[str], model_id: str) -> Model | None:
+    """Remove one saved model's row and return what it was, or `None` (#414).
+
+    The artifact file goes after this commits, by the caller: a file removed
+    before a commit that then failed would leave a row naming nothing.
+    """
+    model = read_model(directory, model_id)
+    if model is None:
+        return None
+    with _session(Path(directory)) as session:
+        row = session.get(db.ModelRow, model_id)
+        if row is not None:
+            session.delete(row)
+        session.commit()
+    return model
+
+
+def delete_version(directory: str | os.PathLike[str], version_id: str) -> DatasetVersion | None:
+    """Remove one dataset version's row, and its dataset's when it was the last (#414).
+
+    Whether anything still depends on it is the caller's check; its array is
+    the caller's to remove after this commits, if no other version shares it.
+    """
+    with _session(Path(directory)) as session:
+        row = session.get(db.DatasetVersionRow, version_id)
+        if row is None:
+            return None
+        version = DatasetVersion.model_validate_json(row.document)
+        dataset_id = row.dataset_id
+        session.delete(row)
+        session.flush()
+        remaining = session.scalars(
+            select(db.DatasetVersionRow).where(db.DatasetVersionRow.dataset_id == dataset_id)
+        ).first()
+        if remaining is None:
+            dataset = session.get(db.DatasetRow, dataset_id)
+            if dataset is not None:
+                session.delete(dataset)
+        session.commit()
+    return version
 
 
 # --- The array store ------------------------------------------------------
@@ -998,7 +1093,7 @@ def read_array(directory: str | os.PathLike[str], array_path: str) -> NDArray[np
     over HTTP one issue later.
     """
     path = Path(directory)
-    target = _resolve_inside(path, array_path)
+    target = resolve_inside(path, array_path)
     if not target.exists():
         raise ProjectError(f"{array_path} is recorded but missing from {path}.")
 
@@ -1040,7 +1135,7 @@ def _require_project(path: Path) -> None:
         raise ProjectError(f"{path} is not a project directory: it has no {db.DATABASE_FILE}.")
 
 
-def _resolve_inside(root: Path, relative: str) -> Path:
+def resolve_inside(root: Path, relative: str) -> Path:
     """Resolve `relative` under `root`, refusing anything that escapes it."""
     if Path(relative).is_absolute():
         raise ProjectError(

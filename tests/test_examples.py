@@ -166,6 +166,15 @@ def test_every_number_the_pls_example_quotes(client: TestClient) -> None:  # noq
     run(client, [SNV, SAVGOL, *PCA, *pls_branch(chosen)])
     five = result(client, "pls")
     metrics = five["metrics"]
+    # #439: the curve keeps its range after fewer components are chosen, the
+    # RMSECV quoted is the chosen A's, and the one-SD rule read from the
+    # served spread at the minimum lands on the same A as before.
+    assert five["rmsecv_curve"] == pytest.approx(curve)
+    assert five["tuning_curve"]["chosen"] == chosen
+    assert metrics["rmsecv"] == pytest.approx(curve[chosen - 1])
+    assert ten["metrics"]["rmsecv_std_at_min"] == pytest.approx(spread)
+    at_min = metrics["rmsecv_std_at_min"]
+    assert next(a for a, value in enumerate(curve, 1) if value <= lowest + at_min) == chosen
     vip = five["regression"]["vip"]
     axis = [float(name) for name in tecator_csv().decode().splitlines()[0].split(",")[1:101]]
     peak = axis[max(range(len(vip)), key=vip.__getitem__)]

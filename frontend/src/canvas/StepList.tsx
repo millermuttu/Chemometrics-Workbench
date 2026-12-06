@@ -64,6 +64,10 @@ interface Props {
   validation: string | null;
   /** The canvas holds edits the server has not seen, so Save has work to do. */
   edited: boolean;
+  /** Nodes added and removed on the canvas since the last save, by label (#438). */
+  pending?: { added: string[]; removed: string[] };
+  /** Drops every unsaved change: drafts and canvas edits (#438). */
+  onDiscard?: () => void;
 }
 
 export function StepList({
@@ -76,7 +80,10 @@ export function StepList({
   saving,
   validation,
   edited,
+  pending = { added: [], removed: [] },
+  onDiscard,
 }: Props) {
+  const unsaved = edited || steps.length > 0;
   const [picked, setPicked] = useState(menu[0].kind);
   // The menu follows the dataset, so a PLS-DA picked on one may be gone on the next.
   const choice = menu.find((step) => step.kind === picked && !step.disabled) ?? menu[0];
@@ -97,9 +104,44 @@ export function StepList({
         Build a pipeline
       </div>
 
-      {steps.length === 0 ? (
+      {unsaved ? (
+        // #438: the canvas differs from what is saved, and says so where the
+        // Save button is, with the way back beside it.
+        <div
+          role="status"
+          data-testid="unsaved"
+          style={{
+            margin: "0 12px 8px",
+            padding: "6px 8px",
+            border: "1px solid var(--stale)",
+            borderRadius: 3,
+            fontSize: 11,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <b style={{ color: "var(--stale)", fontWeight: 600 }}>Unsaved changes</b>
+            {onDiscard ? (
+              <button className="btn" style={{ height: 22, marginLeft: "auto" }} onClick={onDiscard}>
+                Discard
+              </button>
+            ) : null}
+          </div>
+          {pending.added.map((label) => (
+            <div key={`+${label}`} className="mono" data-testid="unsaved-added">
+              + {label}
+            </div>
+          ))}
+          {pending.removed.map((label) => (
+            <div key={`-${label}`} className="mono" data-testid="unsaved-removed">
+              − {label}
+            </div>
+          ))}
+        </div>
+      ) : null}
+
+      {steps.length === 0 && !unsaved ? (
         <div className="empty">No steps yet. The draft appears on the canvas as you add them.</div>
-      ) : (
+      ) : steps.length === 0 ? null : (
         steps.map((step, index) => (
           <div key={`${step.kind}-${index}`} className="srow" style={{ paddingLeft: 12 }}>
             <span className="mono" style={{ fontSize: 10, color: "var(--ink3)" }}>

@@ -2,14 +2,17 @@ import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 
 import { useIsMutating, useQueryClient } from "@tanstack/react-query";
 
-import type { DatasetEntry } from "@/api/queries";
+import type { DatasetEntry, ExperimentRow } from "@/api/queries";
 import {
+  DELETED_EVENT,
   sourceVersionOf,
   useCancelJob,
   useDatasets,
   useJob,
   usePipeline,
   usePipelineState,
+  useExperiments,
+  useModels,
   useProjects,
   useResults,
   SAVE_PIPELINE,
@@ -27,13 +30,17 @@ import { PipelineCanvas } from "@/canvas/PipelineCanvas";
 import { AnalysisResults } from "@/screens/analysis/AnalysisResults";
 import { CompareResults } from "@/screens/analysis/CompareResults";
 import { SpectraView } from "@/screens/SpectraView";
+import { ThemeName } from "@/plot/theme";
 import { Inspector } from "@/shell/Inspector";
-import { Sidebar } from "@/shell/Sidebar";
+import { ProjectMenu } from "@/shell/ProjectMenu";
+import { Sidebar, nodeLabels } from "@/shell/Sidebar";
 import { StatusBar } from "@/shell/StatusBar";
 import { TabStrip } from "@/shell/TabStrip";
-import { FlaskIcon, KIND_ICONS } from "@/shell/icons";
+import { FlaskIcon, KIND_ICONS, MoonIcon, SunIcon } from "@/shell/icons";
 import { nodeMetrics } from "@/shell/nodeMetrics";
-import { emptyTabs, tabsReducer, type Tab } from "@/shell/tabs";
+import { MOST, Notices, type Notice } from "@/shell/Notices";
+import { mod, ShortcutsOverlay, typing } from "@/shell/shortcuts";
+import { emptyTabs, restorable, tabsReducer, type Tab, type TabState } from "@/shell/tabs";
 import { classColumns as classColumnsOf } from "@/shell/classColumns";
 
 /** The frame every screen opens inside. The measurements are the artboard's -
@@ -41,10 +48,64 @@ import { classColumns as classColumnsOf } from "@/shell/classColumns";
 
 type Theme = "t-light" | "t-dark";
 
+/** Where #413 keeps the layout. One key per project, so two projects keep
+ * their own tabs; the theme is the user's, not a project's. */
+const THEME_KEY = "cw:theme";
+
+function readStored<T>(key: string | undefined): T | undefined {
+  if (!key) return undefined;
+  try {
+    const raw = localStorage.getItem(key);
+    return raw === null ? undefined : (JSON.parse(raw) as T);
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStored(key: string | undefined, value: unknown) {
+  if (!key) return;
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // A full or disabled store loses the layout, not the session.
+  }
+}
+
+/** State kept under `key`, read again when the key changes (the project id
+ * arrives after the first render). Held with its key, so a value is never
+ * written under a key it was not read from. */
+function useStored<T>(key: string | undefined, fallback: T, clean: (value: T) => T = (v) => v) {
+  const [held, setHeld] = useState(() => ({ key, value: clean(readStored<T>(key) ?? fallback) }));
+  let current = held;
+  if (held.key !== key) {
+    current = { key, value: clean(readStored<T>(key) ?? fallback) };
+    setHeld(current);
+  }
+  useEffect(() => writeStored(held.key, held.value), [held]);
+  const set = useCallback((value: T) => setHeld((h) => ({ ...h, value })), []);
+  return [current.value, set] as const;
+}
+
+function initialTheme(): Theme {
+  const picked = readStored<Theme>(THEME_KEY);
+  if (picked === "t-light" || picked === "t-dark") return picked;
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "t-dark" : "t-light";
+}
+
 /** A region the user can drag wider or collapse. The handle straddles the rule
  * so the pointer target is bigger than the line it moves. */
-function useResizable(initial: number, min: number, max: number, side: "left" | "right") {
-  const [width, setWidth] = useState(initial);
+function useResizable(
+  key: string | undefined,
+  initial: number,
+  min: number,
+  max: number,
+  side: "left" | "right",
+) {
+  const clamp = useCallback(
+    (value: number) => (Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : initial),
+    [initial, min, max],
+  );
+  const [width, setWidth] = useStored(key, initial, clamp);
   const dragging = useRef(false);
 
   const onPointerDown = useCallback(
@@ -66,7 +127,7 @@ function useResizable(initial: number, min: number, max: number, side: "left" | 
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     },
-    [width, min, max, side],
+    [width, min, max, side, setWidth],
   );
 
   return { width, onPointerDown };
@@ -84,6 +145,7 @@ function Pane({
   onCompare,
   onCompareRuns,
   onRun,
+  onApplySpec,
 }: {
   tab: Tab | undefined;
   datasets: DatasetEntry[] | undefined;
@@ -94,6 +156,8 @@ function Pane({
   onCompare: (left: string, right: string) => void;
   onCompareRuns: (left: string, right: string) => void;
   onRun: () => void;
+  /** Writes a node's spec and runs it (#439: a point picked on its curve). */
+  onApplySpec?: (nodeId: string, spec: Record<string, unknown>) => void;
   onImported: (versionId: string, name: string) => void;
   onCloseImport: () => void;
 }) {
@@ -118,11 +182,20 @@ function Pane({
         nodeId={tab.id}
         title={tab.title}
         samples={shape?.n_samples}
+        onRun={onRun}
         variables={shape?.n_variables}
       />
     );
   }
-  if (tab?.kind === "results") return <AnalysisResults nodeId={tab.id} title={tab.title} onRun={onRun} />;
+  if (tab?.kind === "results")
+    return (
+      <AnalysisResults
+        nodeId={tab.id}
+        title={tab.title}
+        onRun={onRun}
+        onApplySpec={onApplySpec && ((spec) => onApplySpec(tab.id, spec))}
+      />
+    );
   if (tab?.kind === "model") return <ModelView modelId={tab.id} title={tab.title} />;
   if (tab?.kind === "experiment")
     return (
@@ -183,24 +256,94 @@ function Pane({
 }
 
 export function Shell() {
-  const [theme, setTheme] = useState<Theme>("t-light");
+  const [theme, setThemeState] = useState<Theme>(initialTheme);
+  // Stored only once picked: until then the system's preference decides.
+  const setTheme = (next: Theme) => {
+    setThemeState(next);
+    writeStored(THEME_KEY, next);
+  };
   const [state, dispatch] = useReducer(tabsReducer, emptyTabs);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
-  const sidebar = useResizable(248, 180, 420, "left");
-  const inspector = useResizable(292, 220, 460, "right");
 
   const queryClient = useQueryClient();
   const projects = useProjects();
   const project = projects.data?.[0];
+  const prefix = project ? `cw:${project.project_id}:` : undefined;
+  const at = (name: string) => (prefix ? prefix + name : undefined);
+  const [sidebarCollapsed, setSidebarCollapsed] = useStored(at("sidebar-collapsed"), false);
+  const [inspectorCollapsed, setInspectorCollapsed] = useStored(at("inspector-collapsed"), false);
+  const sidebar = useResizable(at("sidebar-width"), 248, 180, 420, "left");
+  const inspector = useResizable(at("inspector-width"), 292, 220, 460, "right");
   const datasets = useDatasets(project?.project_id);
   const pipeline = usePipeline();
   const pipelineState = usePipelineState();
+  const experiments = useExperiments();
+  const models = useModels();
+
+  // #414: a deleted run, model or version closes every tab showing it,
+  // including a comparison that names it as one side.
+  const openTabs = useRef(state.tabs);
+  openTabs.current = state.tabs;
+  useEffect(() => {
+    const closeDeleted = (event: Event) => {
+      const id = (event as CustomEvent<string>).detail;
+      for (const tab of openTabs.current) {
+        if (tab.id.split("|").includes(id)) dispatch({ type: "close", id: tab.id });
+      }
+    };
+    window.addEventListener(DELETED_EVENT, closeDeleted);
+    return () => window.removeEventListener(DELETED_EVENT, closeDeleted);
+  }, []);
+
+  // #413: the open tabs, per project. Written only once this project's have
+  // been read back, so the empty start never overwrites them; read back only
+  // once everything a tab can point at has loaded, so a tab for something
+  // since deleted is dropped rather than reopened onto "not found".
+  const tabsKey = at("tabs");
+  const restored = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (tabsKey && restored.current === tabsKey) writeStored(tabsKey, state);
+  }, [state, tabsKey]);
+  // #415: another project's tabs never carry over to this one. Cleared as
+  // the project changes, so a tab opened before the restore below is this
+  // project's, and the restore keeps it (#451).
+  const shownKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    // Only a switch from one project to another: the first project's key
+    // arriving after a quick first click must not clear that click's tab.
+    if (shownKey.current && tabsKey && shownKey.current !== tabsKey) dispatch({ type: "reset" });
+    if (tabsKey) shownKey.current = tabsKey;
+  }, [tabsKey]);
+  useEffect(() => {
+    if (!tabsKey || restored.current === tabsKey) return;
+    // An empty project has no pipeline yet: its 404 is an answer, not a wait.
+    if (!datasets.data || !(pipeline.data || pipeline.isError) || !experiments.data || !models.data)
+      return;
+    restored.current = tabsKey;
+    const stored = readStored<TabState>(tabsKey);
+    if (!stored?.tabs) return;
+    dispatch({
+      type: "restore",
+      state: restorable(stored, {
+        nodes: new Set((pipeline.data?.nodes ?? []).map((node) => node.id)),
+        versions: new Set(datasets.data.flatMap((entry) => entry.versions.map((v) => v.version_id))),
+        runs: new Set(experiments.data.map((run) => run.experiment_id)),
+        models: new Set(models.data.map((model) => model.model_id)),
+      }),
+    });
+  }, [tabsKey, datasets.data, pipeline.data, pipeline.isError, experiments.data, models.data]);
 
   const [dismissedFailure, setDismissedFailure] = useState(false);
   /** A save or a run the server refused. Its sentence is the message: without
    * this, Apply and Run failed as an unhandled rejection and nothing moved. */
+  /** Why Run pipeline cannot start, or null when it can (#432). Only a
+   * project with no dataset has nothing to run: a source alone is worth
+   * running, because the spectra it draws are a result. */
+  const nothingToRun = pipeline.data ? null : "Nothing to run yet: import a dataset first.";
   const [actionError, setActionError] = useState<string | null>(null);
+  // #432: a refusal describes the pipeline as it was. Once the pipeline
+  // changes - an import starts one, a save edits it - the banner is about
+  // something that is no longer there, so it goes.
+  useEffect(() => setActionError(null), [pipeline.data]);
   const [jobId, setJobId] = useState<string | null>(null);
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const job = useJob(jobId);
@@ -251,7 +394,34 @@ export function Shell() {
     void queryClient.invalidateQueries({ queryKey: ["experiments"] });
   }, [settled, jobId, queryClient]);
 
+  // #417: a run that ends while its user is on another tab says so. Once
+  // per job; the pipeline tab already shows the end on its nodes.
+  const [notices, setNotices] = useState<Notice[]>([]);
+  const noticed = useRef(new Set<string>());
+  const activeKind = state.tabs.find((tab) => tab.id === state.activeId)?.kind;
+  useEffect(() => {
+    const ended = job.data;
+    if (!jobId || !settled || !ended || noticed.current.has(jobId)) return;
+    noticed.current.add(jobId);
+    if (activeKind === "pipeline") return;
+    setNotices((current) =>
+      [
+        ...current,
+        {
+          jobId,
+          before: runsBefore.current,
+          status: ended.status,
+          nodeId: ended.node_id,
+          message: ended.message,
+        },
+      ].slice(-MOST),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settled, jobId]);
+
   const saving = useIsMutating({ mutationKey: SAVE_PIPELINE });
+  /** #417: the runs listed when the current one was started. */
+  const runsBefore = useRef(new Set<string>());
   const startRun = useCallback(async () => {
     // #291: a click can land before the disabled state renders, so the run
     // also waits for any save still in flight before it is posted.
@@ -259,6 +429,9 @@ export function Shell() {
     while (queryClient.isMutating({ mutationKey: SAVE_PIPELINE }) > 0) {
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
+    runsBefore.current = new Set(
+      (queryClient.getQueryData<ExperimentRow[]>(["experiments"]) ?? []).map((row) => row.experiment_id),
+    );
     const started = await run.mutateAsync();
     setJobId(started.job_id);
     setStartedAt(Date.now());
@@ -277,6 +450,46 @@ export function Shell() {
   /** A run the analysis tab asks for after an exclusion (#279), tracked in
    * the status bar like any other. */
   const rerun = useCallback(() => void attempt(startRun), [attempt, startRun]);
+
+  // #416: the shell's shortcuts. Read through a ref so one listener, bound
+  // once, always acts on this render's state.
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const keys = useRef<(event: KeyboardEvent) => void>(() => {});
+  keys.current = (event) => {
+    if (event.defaultPrevented || typing(event)) return;
+    const running = job.data?.status === "running" || job.data?.status === "queued";
+    const order = state.tabs.map((tab) => tab.id);
+    const at = order.indexOf(state.activeId ?? "");
+    const act = (action: () => void) => {
+      event.preventDefault();
+      action();
+    };
+    if (event.key === "?") return act(() => setShowShortcuts((shown) => !shown));
+    if (event.key === "Escape" && running && jobId) return act(() => cancel.mutate(jobId));
+    if (mod(event) && event.key === "Enter") {
+      if (saving > 0 || nothingToRun !== null || running) return;
+      return act(() => {
+        setDismissedFailure(false);
+        void attempt(startRun);
+      });
+    }
+    const key = event.key.toLowerCase();
+    if ((mod(event) || event.altKey) && key === "w" && state.activeId)
+      return act(() => dispatch({ type: "close", id: state.activeId! }));
+    if (mod(event) && (event.key === "PageDown" || event.key === "PageUp") && order.length) {
+      const step = event.key === "PageDown" ? 1 : -1;
+      return act(() =>
+        dispatch({ type: "activate", id: order[(at + step + order.length) % order.length] }),
+      );
+    }
+    if (mod(event) && key === "b") return act(() => setSidebarCollapsed(!sidebarCollapsed));
+    if (mod(event) && key === "i") return act(() => setInspectorCollapsed(!inspectorCollapsed));
+  };
+  useEffect(() => {
+    const listener = (event: KeyboardEvent) => keys.current(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
+  }, []);
 
   const open = useCallback(
     (tab: Omit<Tab, "transient">, transient: boolean) =>
@@ -350,8 +563,17 @@ export function Shell() {
     [pipeline.data, save, startRun, attempt],
   );
 
-  const activeTab = state.tabs.find((tab) => tab.id === state.activeId);
-  const splitTab = state.tabs.find((tab) => tab.id === state.splitId);
+  // #430: a node's tab is titled by the node as it is now, not as it was when
+  // the tab opened, so an Apply renames the tab, the header and the inspector
+  // - and the name Save model offers.
+  const labels = nodeLabels(pipeline.data?.nodes, datasets.data);
+  const tabs = state.tabs.map((tab) =>
+    (tab.kind === "results" || tab.kind === "spectra") && labels.has(tab.id)
+      ? { ...tab, title: labels.get(tab.id)! }
+      : tab,
+  );
+  const activeTab = tabs.find((tab) => tab.id === state.activeId);
+  const splitTab = tabs.find((tab) => tab.id === state.splitId);
   const samples = datasets.data?.[0]?.versions.at(-1);
   const noDatasets = datasets.isSuccess && datasets.data.length === 0;
   /** What a PLS node can model: the columns of the version the recipe runs on. */
@@ -373,13 +595,12 @@ export function Shell() {
   const activeResult = useResults(activeNode?.type === "estimator" ? activeNode.id : undefined);
 
   return (
+    <ThemeName.Provider value={theme}>
     <div className={`app ${theme}`} style={{ position: "relative" }}>
       <div className="tbar">
         <div className="tb-l">
           <FlaskIcon />
-          <span className="proj">
-            {project?.name ?? (projects.isError ? "No project" : "Loading…")}
-          </span>
+          <ProjectMenu project={project} fallback={projects.isError ? "No project" : "Loading…"} />
           <span className="crumb mono">{project?.directory ?? ""}</span>
         </div>
         <div className="tb-r">
@@ -397,8 +618,13 @@ export function Shell() {
           <button className="btn" onClick={openImport}>
             Import…
           </button>
-          <button className="btn" onClick={() => setTheme(theme === "t-light" ? "t-dark" : "t-light")}>
-            {theme === "t-light" ? "Dark" : "Light"}
+          <button
+            className="btn"
+            aria-label={theme === "t-light" ? "Switch to dark theme" : "Switch to light theme"}
+            title={theme === "t-light" ? "Switch to dark theme" : "Switch to light theme"}
+            onClick={() => setTheme(theme === "t-light" ? "t-dark" : "t-light")}
+          >
+            {theme === "t-light" ? <MoonIcon /> : <SunIcon />}
           </button>
           <button className="btn" onClick={() => setSidebarCollapsed(!sidebarCollapsed)}>
             Outline
@@ -410,7 +636,9 @@ export function Shell() {
             className="btn btn-p"
             // #291: not while a save is in flight, or the run executes the
             // recipe before the save and reports "Done" over a stale canvas.
-            disabled={saving > 0}
+            // #432: nor when there is nothing to run, and the tooltip says why.
+            disabled={saving > 0 || nothingToRun !== null}
+            title={nothingToRun ?? undefined}
             onClick={() => {
               setDismissedFailure(false);
               void attempt(startRun);
@@ -438,7 +666,7 @@ export function Shell() {
 
         <main className="doc">
           <TabStrip
-            tabs={state.tabs}
+            tabs={tabs}
             activeId={state.activeId}
             splitId={state.splitId}
             progress={
@@ -517,14 +745,14 @@ export function Shell() {
           ) : null}
 
           {projects.isError ? null : noDatasets && !activeTab ? (
-            <EmptyProject onImport={openImport} />
+            <EmptyProject onImport={openImport} onImported={imported} />
           ) : state.splitId ? (
             <div className="split">
-              <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
-              <Pane tab={splitTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
+              <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
+              <Pane tab={splitTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
             </div>
           ) : (
-            <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} />
+            <Pane tab={activeTab} datasets={datasets.data} targets={targets} classColumns={classColumns} onImported={imported} onCloseImport={() => dispatch({ type: "close", id: "import" })} onOpenNode={openNode} onOpenDataset={openSource} onCompare={openCompare} onCompareRuns={openLineage} onRun={rerun} onApplySpec={applyEdit} />
           )}
         </main>
 
@@ -548,6 +776,14 @@ export function Shell() {
       </div>
 
 
+      {showShortcuts ? <ShortcutsOverlay onClose={() => setShowShortcuts(false)} /> : null}
+
+      <Notices
+        notices={notices}
+        onOpen={(id, title) => open({ id, kind: "experiment", title }, false)}
+        onDismiss={(id) => setNotices((current) => current.filter((notice) => notice.jobId !== id))}
+      />
+
       <StatusBar
         job={job.data}
         startedAt={startedAt}
@@ -556,5 +792,6 @@ export function Shell() {
         }}
       />
     </div>
+    </ThemeName.Provider>
   );
 }

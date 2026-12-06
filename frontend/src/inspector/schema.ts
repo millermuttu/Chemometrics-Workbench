@@ -1,3 +1,4 @@
+import { sentenceLabel } from "@/format";
 /** Parameter forms built from `models.py`'s own JSON Schema.
  *
  * The rule from #47: where the form and the schema could drift, generate from
@@ -91,7 +92,8 @@ function toField(name: string, raw: JsonSchemaField, defs: StepSchema["$defs"]):
             : "unsupported";
   return {
     name,
-    title: field.title ?? name,
+    // #440: one casing for every label, from the field name.
+    title: sentenceLabel(name),
     description: field.description,
     kind,
     options,
@@ -122,6 +124,22 @@ export function stepSpecs(schema: StepSchema): StepSpec[] {
 
 export function specFor(schema: StepSchema | undefined, kind: string): StepSpec | undefined {
   return schema ? stepSpecs(schema).find((spec) => spec.kind === kind) : undefined;
+}
+
+/** A field's valid range in words (#419), from the same bounds
+ * `checkBounds` enforces: "2 or more", "0 to 2", "between 0 and 1". Empty
+ * for a field without numeric bounds. */
+export function rangeText(field: FieldSpec): string {
+  if (field.kind !== "number" && field.kind !== "integer") return "";
+  const low = field.minimum ?? field.exclusiveMinimum;
+  const high = field.maximum ?? field.exclusiveMaximum;
+  const strict = field.exclusiveMinimum !== undefined || field.exclusiveMaximum !== undefined;
+  if (low !== undefined && high !== undefined) {
+    return strict ? `between ${low} and ${high}, exclusive` : `${low} to ${high}`;
+  }
+  if (low !== undefined) return field.exclusiveMinimum !== undefined ? `above ${low}` : `${low} or more`;
+  if (high !== undefined) return field.exclusiveMaximum !== undefined ? `below ${high}` : `${high} or less`;
+  return "";
 }
 
 /** The bounds a single field can be checked against without asking anyone.

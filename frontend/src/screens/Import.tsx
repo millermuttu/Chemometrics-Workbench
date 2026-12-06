@@ -1,7 +1,19 @@
 import { useEffect, useState } from "react";
 
 import { ApiError } from "@/api/client";
-import { useImportDataset, useImportPreview, type ImportPreview } from "@/api/queries";
+import {
+  useImportDataset,
+  useImportPreview,
+  type ColumnRole,
+  type ImportPreview,
+} from "@/api/queries";
+import { ROLES } from "@/screens/DatasetView";
+
+/** An axis value as a header or range end: a wavenumber read to 1867.864 is
+ * 1868, a wavelength of 1050 stays 1050 (#433). */
+function axisValue(value: number) {
+  return Math.abs(value) >= 100 ? value.toFixed(0) : String(Number(value.toPrecision(4)));
+}
 
 /** The screen that decides whether a file becomes a dataset.
  *
@@ -134,6 +146,8 @@ function Preview({
   onCancel,
 }: Props & { preview: ImportPreview; file: File }) {
   const [corrections, setCorrections] = useState<Record<string, string>>({});
+  // #433: roles chosen here are the roles v1 has; only what was changed is sent.
+  const [roles, setRoles] = useState<Record<string, ColumnRole>>({});
   const commit = useImportDataset();
   // #284: a correction can change which table is read - another matrix of a
   // MAT-file, another block of an OPUS file - so the preview is asked again
@@ -164,6 +178,7 @@ function Preview({
   const current = asked !== "{}" && refresh.data ? refresh.data : preview;
   const { source } = preview;
   const { detected, head } = current;
+  const columns = [...detected.targets, ...detected.metadata_columns];
   // The choices compare against what was first detected, so a correction
   // still reads as one after the preview has been asked again.
 
@@ -212,7 +227,7 @@ function Preview({
             className="btn btn-p"
             disabled={commit.isPending}
             onClick={async () => {
-              const entry = await commit.mutateAsync({ file, corrections });
+              const entry = await commit.mutateAsync({ file, corrections, roles });
               const version = entry.versions.at(-1)!;
               onImported(version.version_id, entry.dataset.name);
             }}
@@ -310,7 +325,7 @@ function Preview({
           <div className="kv">
             <b>Range</b>
             <span>
-              {detected.axis.start}–{detected.axis.end} {detected.axis.unit}
+              {axisValue(detected.axis.start)}–{axisValue(detected.axis.end)} {detected.axis.unit}
             </span>
           </div>
           {detected.axis.reconstructed ? (
@@ -319,21 +334,32 @@ function Preview({
             </p>
           ) : null}
 
-          <div className="ilabel" style={{ padding: "12px 12px 4px" }}>
-            Targets
-          </div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 5, padding: "0 12px" }}>
-            {detected.targets.map((target) => (
-              <span key={target} className="pill mono">
-                {target}
-              </span>
-            ))}
-            {detected.metadata_columns.map((column) => (
-              <span key={column} className="pill mono">
-                {column}
-              </span>
-            ))}
-          </div>
+          {columns.length > 0 ? (
+            <>
+              <div className="ilabel" style={{ padding: "12px 12px 4px" }}>
+                Columns
+              </div>
+              {columns.map((column) => (
+                <div key={column} className="kv">
+                  <b className="mono">{column}</b>
+                  <select
+                    aria-label={`Role of ${column}`}
+                    className="mono"
+                    value={roles[column] ?? current.roles?.[column] ?? ""}
+                    onChange={(event) =>
+                      setRoles({ ...roles, [column]: event.target.value as ColumnRole })
+                    }
+                  >
+                    {ROLES.map((role) => (
+                      <option key={role} value={role}>
+                        {role}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              ))}
+            </>
+          ) : null}
 
           {detected.discarded.length > 0 ? (
             <>
@@ -359,7 +385,7 @@ function Preview({
                 <th style={{ width: 74 }}>Sample</th>
                 {head.rows[0]?.map((_, index) => (
                   <th key={index} className="n">
-                    v{index + 1}
+                    {head.axis?.[index] !== undefined ? axisValue(head.axis[index]) : `v${index + 1}`}
                   </th>
                 ))}
               </tr>

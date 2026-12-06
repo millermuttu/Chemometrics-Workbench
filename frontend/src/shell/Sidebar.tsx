@@ -1,14 +1,22 @@
+import { useState } from "react";
+
 import {
   useDatasets,
+  useDeleteExperiment,
+  useDeleteModel,
+  useDeleteVersion,
+  useRenameExperiment,
   useExperiments,
   useModels,
   usePipeline,
   usePipelineState,
+  type DatasetEntry,
   type ExperimentRow,
   type ModelRow,
   type PipelineNode,
 } from "@/api/queries";
-import { DatasetIcon, FlaskIcon, ModelIcon, NodeIcon } from "@/shell/icons";
+import { ConfirmDelete } from "@/shell/ConfirmDelete";
+import { DatasetIcon, FlaskIcon, ModelIcon, NodeIcon, PencilIcon } from "@/shell/icons";
 import type { Tab } from "@/shell/tabs";
 
 /** The left outline: datasets, the pipeline as a node list, experiments and
@@ -30,6 +38,7 @@ function Row({
   depth,
   selected,
   onOpen,
+  actions,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -37,8 +46,11 @@ function Row({
   depth: number;
   selected: boolean;
   onOpen: (transient: boolean) => void;
+  /** Rename and delete (#414): beside the row, not inside it, because a
+   * button cannot hold another. */
+  actions?: React.ReactNode;
 }) {
-  return (
+  const row = (
     <button
       className={`srow${selected ? " sel" : ""}`}
       style={{ paddingLeft: depth }}
@@ -50,6 +62,48 @@ function Row({
       <span>{label}</span>
       {dim ? <span className="sdim mono">{dim}</span> : null}
     </button>
+  );
+  if (!actions) return row;
+  return (
+    <div className="srow-wrap">
+      {row}
+      {actions}
+    </div>
+  );
+}
+
+/** A run's name edited where it is shown (#414). Enter saves, Escape leaves. */
+function RenameRun({ run, label }: { run: ExperimentRow; label: string }) {
+  const [editing, setEditing] = useState(false);
+  const rename = useRenameExperiment();
+  if (!editing) {
+    return (
+      <button
+        className="sact"
+        aria-label={`Rename ${label}`}
+        title={`Rename ${label}`}
+        onClick={() => setEditing(true)}
+      >
+        <PencilIcon />
+      </button>
+    );
+  }
+  return (
+    <input
+      className="srename"
+      aria-label={`New name for ${label}`}
+      defaultValue={run.name ?? label}
+      autoFocus
+      onFocus={(event) => event.currentTarget.select()}
+      onBlur={() => setEditing(false)}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") setEditing(false);
+        if (event.key !== "Enter") return;
+        const name = event.currentTarget.value.trim();
+        if (name && name !== label) rename.mutate({ id: run.experiment_id, name });
+        setEditing(false);
+      }}
+    />
   );
 }
 
@@ -68,7 +122,7 @@ function Head({ label, note }: { label: string; note?: string }) {
 
 /** "SNV", "SG d1 w11", "K-fold 10 · seed 42" - what the artboard's outline
  * shows. A node reads as what it does, not as its id or its node type. */
-export function nodeLabel(node: PipelineNode): string {
+export function nodeLabel(node: PipelineNode, datasets?: DatasetEntry[]): string {
   const step = node.step as Record<string, number | string> | undefined;
   const spec = node.spec as Record<string, number | string> | undefined;
   switch (step?.kind ?? spec?.kind ?? node.type) {
@@ -145,18 +199,53 @@ export function nodeLabel(node: PipelineNode): string {
       return `SIMCA ${spec?.n_components} PC · ${spec?.class_column}`;
     case "plsda":
       return `PLS-DA ${spec?.n_components} LV · ${spec?.class_column}`;
-    case "source":
-      return "Source";
+    case "source": {
+      // #429: which data the recipe reads, as the outline names it.
+      const entry = datasets?.find((candidate) =>
+        candidate.versions.some((version) => version.version_id === node.version_id),
+      );
+      const version = entry?.versions.find((candidate) => candidate.version_id === node.version_id);
+      return entry && version ? `Source · ${entry.dataset.name} v${version.version}` : "Source";
+    }
     default:
       return node.id;
   }
 }
 
+/** Every node's label, numbered where two would read alike (#430): the
+ * second "Mean centre" is "Mean centre 2", in pipeline order. The outline,
+ * the canvas and the tab titles all read these, so they cannot disagree. */
+export function nodeLabels(
+  nodes: PipelineNode[] | undefined,
+  datasets?: DatasetEntry[],
+): Map<string, string> {
+  const labels = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const node of nodes ?? []) {
+    const label = nodeLabel(node, datasets);
+    const count = (seen.get(label) ?? 0) + 1;
+    seen.set(label, count);
+    labels.set(node.id, count === 1 ? label : `${label} ${count}`);
+  }
+  return labels;
+}
+
 /** "Run 12", counted from the project's first rather than from the top of the
  * list, so a run keeps its number as later ones arrive. */
 export function runLabel(run: ExperimentRow, index: number, total: number): string {
-  void run;
-  return `Run ${total - index}`;
+  return run.name || `Run ${total - index}`;
+}
+
+/** Every run's label by id, numbered as the outline numbers them (#434). */
+export function runNames(runs: ExperimentRow[] | undefined): Map<string, string> {
+  return new Map(
+    (runs ?? []).map((run, index, all) => [run.experiment_id, runLabel(run, index, all.length)]),
+  );
+}
+
+/** A run's start to the second (#434): two runs in one minute are two runs. */
+export function runTime(value: string | null): string {
+  return value ? value.replace("T", " ").slice(0, 19) : "—";
 }
 
 /** The one figure a row carries: whichever headline the run has. A run that
@@ -183,12 +272,26 @@ export function modelFigure(model: ModelRow): string {
   return model.task;
 }
 
+/** What goes with each kind of item, as the confirmation states it (#414). */
+export const RUN_CONSEQUENCE =
+  "Its record and the results no other run and not the pipeline still read are removed; saved models keep their files.";
+export const MODEL_CONSEQUENCE = "Its registry entry and its artifact file are removed.";
+export function versionConsequence(entry: DatasetEntry): string {
+  return entry.versions.length === 1
+    ? `It is the only version of ${entry.dataset.name}, so the dataset goes with it, and its array unless another version shares it.`
+    : "Its record and its array, unless another version shares it, are removed.";
+}
+
 export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
   const datasets = useDatasets(projectId);
   const pipeline = usePipeline();
   const pipelineState = usePipelineState();
   const experiments = useExperiments();
   const models = useModels();
+  const removeVersion = useDeleteVersion();
+  const removeRun = useDeleteExperiment();
+  const removeModel = useDeleteModel();
+  const labels = nodeLabels(pipeline.data?.nodes, datasets.data);
 
   return (
     <aside className={`side${collapsed ? " rail" : ""}`} aria-label="Project outline">
@@ -209,6 +312,16 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                   transient,
                 )
               }
+              actions={
+                <ConfirmDelete
+                  compact
+                  what={`${entry.dataset.name} v${version.version}`}
+                  consequence={versionConsequence(entry)}
+                  onDelete={() =>
+                    removeVersion.mutateAsync(`${entry.dataset.dataset_id}/${version.version_id}`)
+                  }
+                />
+              }
             />
           )),
         )}
@@ -223,7 +336,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             <Row
               key={node.id}
               icon={<NodeIcon />}
-              label={nodeLabel(node)}
+              label={labels.get(node.id)!}
               dim={state && state !== "complete" ? state : node.id}
               depth={node.type === "source" ? 26 : 34}
               selected={activeId === node.id}
@@ -232,7 +345,7 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                   {
                     id: node.id,
                     kind: node.type === "estimator" ? "results" : "spectra",
-                    title: nodeLabel(node),
+                    title: labels.get(node.id)!,
                   },
                   transient,
                 )
@@ -269,6 +382,17 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
                 transient,
               )
             }
+            actions={
+              <>
+                <RenameRun run={run} label={runLabel(run, index, experiments.data!.length)} />
+                <ConfirmDelete
+                  compact
+                  what={runLabel(run, index, experiments.data!.length)}
+                  consequence={RUN_CONSEQUENCE}
+                  onDelete={() => removeRun.mutateAsync(run.experiment_id)}
+                />
+              </>
+            }
           />
         ))}
 
@@ -292,6 +416,14 @@ export function Sidebar({ projectId, activeId, collapsed, onOpen }: Props) {
             selected={activeId === model.model_id}
             onOpen={(transient) =>
               onOpen({ id: model.model_id, kind: "model", title: model.name }, transient)
+            }
+            actions={
+              <ConfirmDelete
+                compact
+                what={model.name}
+                consequence={MODEL_CONSEQUENCE}
+                onDelete={() => removeModel.mutateAsync(model.model_id)}
+              />
             }
           />
         ))}
