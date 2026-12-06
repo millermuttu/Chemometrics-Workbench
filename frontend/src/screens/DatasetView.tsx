@@ -23,11 +23,24 @@ import { roleOf } from "@/shell/classColumns";
  * the samples it left out, and offers to put the pipeline back on the parent.
  *
  * Each column's header carries its role (#371): a target, a class, a group or
- * ignored. Changing one writes a new version with the column moved, the
- * same way, so a class coded as numbers or an identifier read as a class is
- * put right without editing the file. */
+ * ignored. Changes are staged (#483) and "Create version" writes one new
+ * version with all of them, the same way, so a class coded as numbers or an
+ * identifier read as a class is put right without editing the file. */
 
 export const ROLES: ColumnRole[] = ["target", "class", "group", "ignore"];
+
+/** Stage one column's role; choosing the role it already has unstages it. */
+export function stageRole(
+  staged: Record<string, ColumnRole>,
+  column: string,
+  role: ColumnRole,
+  current: ColumnRole,
+): Record<string, ColumnRole> {
+  const next = { ...staged };
+  if (role === current) delete next[column];
+  else next[column] = role;
+  return next;
+}
 
 const ROWS = 60;
 
@@ -57,22 +70,46 @@ export function DatasetView({ entry, version }: { entry: DatasetEntry; version: 
   const roles = useChangeRoles();
   const changed = Object.entries(version.role_changes ?? {});
   const failure = exclude.error ?? roles.error;
+  // Staged role changes belong to the version they were made on: opening
+  // another one drops them.
+  const [staging, setStaging] = useState<{ on: string; roles: Record<string, ColumnRole> }>({
+    on: version.version_id,
+    roles: {},
+  });
+  const staged = staging.on === version.version_id ? staging.roles : {};
+  const nStaged = Object.keys(staged).length;
+  const discard = () => setStaging({ on: version.version_id, roles: {} });
+  const createVersion = () =>
+    roles.mutate(
+      { datasetId: entry.dataset.dataset_id, fromVersionId: version.version_id, roles: staged },
+      { onSuccess: discard },
+    );
   const header = (column: string) => (
     <>
       <span>{column}</span>
       <select
         aria-label={`Role of ${column}`}
         className="mono"
-        value={roleOf(version, column)}
+        value={staged[column] ?? roleOf(version, column)}
         disabled={roles.isPending}
         onChange={(event) =>
-          roles.mutate({
-            datasetId: entry.dataset.dataset_id,
-            fromVersionId: version.version_id,
-            roles: { [column]: event.target.value as ColumnRole },
+          setStaging({
+            on: version.version_id,
+            roles: stageRole(
+              staged,
+              column,
+              event.target.value as ColumnRole,
+              roleOf(version, column),
+            ),
           })
         }
-        style={{ display: "block", font: "inherit", fontSize: 10, marginTop: 2 }}
+        style={{
+          display: "block",
+          font: "inherit",
+          fontSize: 10,
+          marginTop: 2,
+          ...(column in staged ? { color: "var(--stale)", borderColor: "var(--stale)" } : {}),
+        }}
       >
         {ROLES.map((role) => (
           <option key={role} value={role}>
@@ -153,6 +190,21 @@ export function DatasetView({ entry, version }: { entry: DatasetEntry; version: 
             <button type="button" className="btn" onClick={restore} disabled={save.isPending}>
               Restore v{parent.version}
             </button>
+          ) : null}
+          {nStaged > 0 ? (
+            <>
+              <button type="button" className="btn" onClick={discard} disabled={roles.isPending}>
+                Discard
+              </button>
+              <button
+                type="button"
+                className="btn btn-p"
+                onClick={createVersion}
+                disabled={roles.isPending}
+              >
+                Create version ({nStaged} role {nStaged === 1 ? "change" : "changes"})
+              </button>
+            </>
           ) : null}
           {picked.size > 0 ? (
             <button
