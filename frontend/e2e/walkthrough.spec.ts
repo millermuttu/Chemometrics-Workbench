@@ -696,6 +696,8 @@ test("a run is renamed, and a run and a model are deleted through the confirmati
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
   const runs = outline.locator(".srow").filter({ hasText: /^Run \d+/ });
+  // #475: counted once the outline has drawn them, not as the page opens.
+  await expect(runs.nth(1)).toBeVisible();
   expect(await runs.count()).toBeGreaterThan(1);
 
   // Rename the newest run in place.

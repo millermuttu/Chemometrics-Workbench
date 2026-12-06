@@ -12,6 +12,7 @@ frontend already renders.
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -1539,6 +1540,25 @@ def test_a_new_project_is_created_switched_to_and_the_first_reopened(
     assert reopened.json()["project_id"] == first["project_id"]
     datasets = client.get(f"/api/projects/{first['project_id']}/datasets").json()
     assert [entry["dataset"]["name"] for entry in datasets] == ["tecator_subset"]
+
+
+@pytest.mark.skipif(not Path("/proc/self/fd").is_dir(), reason="reads /proc/self/fd")
+def test_a_switch_closes_the_project_it_leaves(
+    client: TestClient, project: Path, tmp_path: Path
+) -> None:
+    """#475: on Windows an open project.db cannot be moved or deleted, so the
+    project switched away from must hold no open handle on it."""
+    client.get("/api/projects")  # the first project is made as it is first read
+    second = tmp_path / "second"
+    created = client.post("/api/projects", json={"path": str(second), "name": "second"})
+    assert created.status_code == 201
+    assert client.post("/api/import", files=upload("tecator_subset.csv")).status_code < 300
+
+    assert client.post("/api/projects/open", json={"path": str(project)}).status_code == 200
+    client.get("/api/projects")
+    left = str((second / "project.db").resolve())
+    open_files = {os.path.realpath(f"/proc/self/fd/{fd}") for fd in os.listdir("/proc/self/fd")}
+    assert left not in open_files
 
 
 def test_a_switch_is_refused_onto_a_folder_that_is_not_one_or_is_not_empty(
