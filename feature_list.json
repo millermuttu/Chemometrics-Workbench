@@ -618,9 +618,9 @@
         "the scripted Playwright walk passes and docs/phase-8/exit-run.md records it",
         "dev merged into main with the full e2e suite green; v1.4.0 tagged and the release published"
       ],
-      "status": "not_started",
-      "evidence": "",
-      "notes": ""
+      "status": "in_progress",
+      "evidence": "2026-12-06, feature/424_exit-run. frontend/e2e/exit-run.spec.ts runs in a new 'exit' Playwright project (port 8773, an empty project). Run alone it passed in 6.3 s, and it also passed in the full suite: `pnpm exec playwright test` 136 passed (7.4m). Steps logged: a project created through the menu, Tecator opened, SNV, SG d1, Mean centre and PLS 5 LV added through the step list, Save, Ctrl/Cmd+Enter; export-json downloaded pls_5_lv_model.json and Save model registered it; dark theme and a folded inspector kept across a reload; model and Run 1 deleted through the confirmation; tecator v1 refused with \"tecator v1 cannot be deleted: the pipeline's Source reads it; point the Source at another version first.\" docs/phase-8/exit-run.md records the walk and maps every audit finding to its closing issue, or to its deferral with a reason. Version 1.4.0 in pyproject.toml and uv.lock.",
+      "notes": "Parts 1 to 4 are met. Still to do: the release half of the verification. That is the dev into main pull request with the full e2e suite green in CI, the v1.4.0 tag and the published release; each needs the maintainer's go-ahead."
     },
     {
       "id": "signed-packages",
