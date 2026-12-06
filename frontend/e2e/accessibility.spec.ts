@@ -117,9 +117,12 @@ test("from the keyboard alone: a step added on the canvas, saved, run and opened
     await page.locator("body").press("ControlOrMeta+Enter");
     // The added node itself turns complete: a status line or a notice could
     // be an earlier run's, and notices are held while the canvas is in front.
-    await expect(page.locator(`.react-flow__node[data-id="${id}"] [data-state="complete"]`)).toBeVisible({
+    // Its state, not its visibility: where the node is drawn is the canvas's
+    // business, and F below brings every node into view (#477).
+    await expect(page.locator(`.react-flow__node[data-id="${id}"] [data-state="complete"]`)).toHaveCount(1, {
       timeout: 60_000,
     });
+    await page.locator("body").press("f");
 
     // The new node, focused by Tab and opened with Enter, shows its result.
     for (
