@@ -41,7 +41,8 @@ export type TabAction =
   | { type: "activate"; id: string }
   | { type: "move"; from: number; to: number }
   | { type: "split"; id: string | null }
-  | { type: "restore"; state: TabState };
+  | { type: "restore"; state: TabState }
+  | { type: "reset" };
 
 export function tabsReducer(state: TabState, action: TabAction): TabState {
   switch (action.type) {
@@ -93,8 +94,19 @@ export function tabsReducer(state: TabState, action: TabAction): TabState {
     }
     case "split":
       return { ...state, splitId: action.id };
-    case "restore":
-      return action.state;
+    case "restore": {
+      // #451: a tab opened while the project was still loading is kept,
+      // after the stored ones, and stays the one in front.
+      const stored = new Set(action.state.tabs.map((tab) => tab.id));
+      const opened = state.tabs.filter((tab) => !stored.has(tab.id));
+      return {
+        tabs: [...action.state.tabs, ...opened],
+        activeId: state.activeId ?? action.state.activeId,
+        splitId: action.state.splitId,
+      };
+    }
+    case "reset":
+      return emptyTabs;
   }
 }
 

@@ -120,3 +120,20 @@ describe("restoring after a reload (#413)", () => {
     expect(restored).toEqual({ tabs: [tab("pls", "results")], activeId: "pls", splitId: null });
   });
 });
+
+describe("restoring stored tabs (#451)", () => {
+  it("keeps a tab opened before the restore, in front", () => {
+    const stored = run([pinned("a"), pinned("b")]);
+    const state = run([pinned("p"), { type: "restore", state: stored }]);
+    expect(state.tabs.map((t) => t.id)).toEqual(["a", "b", "p"]);
+    expect(state.activeId).toBe("p");
+  });
+  it("does not repeat a tab both opened and stored", () => {
+    const stored = run([pinned("a")]);
+    const state = run([pinned("a"), { type: "restore", state: stored }]);
+    expect(state.tabs.map((t) => t.id)).toEqual(["a"]);
+  });
+  it("a reset clears another project's tabs", () => {
+    expect(run([pinned("a"), { type: "reset" }])).toEqual(emptyTabs);
+  });
+});

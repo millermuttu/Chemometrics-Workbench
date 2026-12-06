@@ -1124,12 +1124,17 @@ test("an Apply renames the tab, the header and the inspector, and Save model tak
     expect(name).toMatch(label);
     await page.getByTestId("save-model").click();
     await expect(outline.getByRole("button", { name: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) }).last()).toBeVisible();
-    const models = (await (await page.request.get("/api/models", { headers: auth })).json()) as {
-      model_id: string;
-      name: string;
-    }[];
-    saved = models.find((model) => model.name === name)?.model_id;
-    expect(saved).toBeDefined();
+    // #451: the registry is polled, as the save and this read can cross.
+    await expect
+      .poll(async () => {
+        const models = (await (await page.request.get("/api/models", { headers: auth })).json()) as {
+          model_id: string;
+          name: string;
+        }[];
+        saved = models.find((model) => model.name === name)?.model_id;
+        return saved;
+      })
+      .toBeDefined();
   } finally {
     if (saved) await page.request.delete(`/api/models/${saved}`, { headers: auth });
     await page.request.put("/api/pipelines/current", {
@@ -1142,6 +1147,8 @@ test("an Apply renames the tab, the header and the inspector, and Save model tak
 test("two steps that read alike are numbered in the outline and on the canvas (#430)", async ({ page }) => {
   await page.goto("/?token=e2e-token");
   const outline = page.getByRole("complementary", { name: "Project outline" });
+  // #451: the outline is read once it has drawn, not as the page opens.
+  await expect(outline.getByRole("button", { name: /^Mean centre 2/ }).first()).toBeVisible();
   // The seeded pipeline centres on several branches: each label is used once.
   const names = (await outline.locator(".srow").allInnerTexts())
     .map((text) => text.split("\n")[0].trim())
