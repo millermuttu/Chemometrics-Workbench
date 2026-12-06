@@ -34,10 +34,17 @@ with the reason when a dataset has no column for them, column roles changeable a
 a tuning curve over any complexity parameter, and Ridge, Elastic Net, MLR, SVR, OPLS, OPLS-DA,
 logistic regression and QDA ([`docs/phase-7/exit-run.md`](docs/phase-7/exit-run.md)).
 
-Phase 8 is in progress, towards `v1.4.0`: UI/UX and usability. Projects created, opened and
-switched from the header, deleting runs, models and dataset versions, a remembered layout and
-theme, keyboard shortcuts, run notices, an example dataset, parameter help, clearer error
-messages and an accessibility pass.
+Phase 8, released as `v1.4.0`, made the workbench easier to use:
+- projects created, opened and switched from the header;
+- runs, models and dataset versions deleted after a confirmation, and runs renamed;
+- the layout and theme remembered per project;
+- keyboard shortcuts, and a pipeline canvas usable from the keyboard;
+- run notices and example datasets;
+- help on every parameter, and clearer error messages;
+- an accessibility pass;
+- wavenumber axes drawn high to low.
+
+Its exit run is [`docs/phase-8/exit-run.md`](docs/phase-8/exit-run.md).
 
 ## Running it
 
