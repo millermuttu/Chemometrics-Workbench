@@ -13,7 +13,8 @@
     "Unchanged from Phase 7: scikit-learn and chemotools stay development dependencies; e2e CI jobs run only on the dev-into-main pull request (#392), so run the changed spec file locally before merging a UI feature. Read each feature's issue, not only this list, before calling it done.",
     "2026-12-05. The usability audit (#411) found 13 friction points outside the planned issues; the maintainer put all 13 into Phase 8 (#428 to #440). The two that block, plot redraw (#428) and the Source dataset (#429), come right after the audit.",
     "2026-12-06. #481 is taken up ad hoc on the Phase 8 list rather than opening a new phase (maintainer).",
-    "2026-12-06. #483 is taken up ad hoc on the Phase 8 list, as #481 was (maintainer)."
+    "2026-12-06. #483 is taken up ad hoc on the Phase 8 list, as #481 was (maintainer).",
+    "2026-12-06. #485 is taken up ad hoc on the Phase 8 list, as #481 and #483 were (maintainer)."
   ],
   "status_values": [
     "not_started",
@@ -697,6 +698,21 @@
       "status": "passing",
       "evidence": "2026-12-06, feature/483_batch-roles. In frontend/: pnpm typecheck, pnpm lint clean; pnpm test 205 passed, including src/__tests__/stage-roles.test.ts (several columns collected, a column set back to its role unstaged, the last choice kept); pnpm build built. pnpm exec playwright test --project walkthrough: 16 passed. 'a column's role is changed in the dataset view' now checks no version is written until 'Create version (1 role change)'; the #433 test stages supplier → class and meat → group, Discard puts both back with no v2, then 'Create version (2 role changes)' writes exactly v2, whose role-changes line names both. With the old DatasetView.tsx the same run fails both role tests (3 failed, 13 passed). docs/how-to/column-roles.md describes the button; mkdocs build --strict exit 0.",
       "notes": "Frontend only: POST /datasets/{id}/roles already took several roles. Staged changes live in DatasetView state keyed by the version they were made on, so opening another version drops them; a refusal keeps them. Changed menus are drawn in --stale. Excluding samples stays its own button and its own version."
+    },
+    {
+      "id": "test-config-home",
+      "priority": 37,
+      "area": "tests",
+      "issue": 485,
+      "title": "Tests no longer write into the developer's real recent-projects registry",
+      "depends_on": [],
+      "user_visible_behavior": "Running the test suite leaves ~/.config/chemometrics-workbench/projects.json untouched, so the project menu lists only real projects.",
+      "verification": [
+        "uv run pytest passes and the real projects.json has the same md5 and mtime before and after"
+      ],
+      "status": "passing",
+      "evidence": "2026-12-06, fix/485_test-config-home. An autouse fixture in tests/conftest.py sets CHEMOMETRICS_CONFIG_HOME to a tmp_path_factory directory for every test. uv run pytest: 1081 passed; ~/.config/chemometrics-workbench/projects.json md5 4e5db14caf0b39ab5b33fe727b7ef14d and mtime 1796564909 before and after. With the fixture stashed, tests/test_jobs.py alone took the real registry from 2 entries to 8 (restored from a backup afterwards).",
+      "notes": "Found when the maintainer's registry held 15,377 entries, all but two pytest projects; it was cleaned by hand the same day. The per-file fixtures that set the same variable are left: they also set CHEMOMETRICS_PROJECT and override this one harmlessly."
     },
     {
       "id": "signed-packages",
