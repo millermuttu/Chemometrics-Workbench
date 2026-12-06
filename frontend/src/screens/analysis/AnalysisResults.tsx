@@ -49,12 +49,13 @@ import {
   PLOT_CONFIG,
   ThemeName,
   axisLayout,
+  spectralAxis,
   baseLayout,
   readTheme,
   type PlotTheme,
 } from "@/plot/theme";
 import { applySelection } from "@/canvas/edits";
-import { axisTitle, formatNumber } from "@/format";
+import { formatNumber } from "@/format";
 import { Panel } from "@/screens/analysis/Panel";
 import { DownloadButton } from "@/screens/DownloadButton";
 import { CannotLoad } from "@/states/CannotLoad";
@@ -182,7 +183,7 @@ function Loadings({ pca }: { pca: PcaPayload }) {
     (theme) => ({
       data: loadingsTraces(pca, components, theme),
       layout: {
-        xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
+        xaxis: spectralAxis(theme, pca.loadings.axis),
         yaxis: axisLayout(theme, "Loading"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
         // #436: more than one line says which is which.
@@ -260,7 +261,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
         ],
         layout: {
           shapes: figure.shapes,
-          xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
+          xaxis: spectralAxis(theme, pca.loadings.axis),
           yaxis: { ...axisLayout(theme, "VIP"), rangemode: "tozero" },
           margin: { l: 48, r: 12, t: 8, b: 38 },
         },
@@ -290,10 +291,7 @@ function VariableImportance({ pca, onRun }: { pca: PcaPayload; onRun?: () => voi
       return {
         data: trace ? [...band, trace] : [],
         layout: {
-          xaxis: axisLayout(
-            theme,
-            axisTitle(folded?.axis),
-          ),
+          xaxis: spectralAxis(theme, folded?.axis),
           yaxis: axisLayout(theme, "Coefficient"),
           margin: { l: 48, r: 12, t: 8, b: 38 },
         },
@@ -435,7 +433,6 @@ function SelectVariables({
   const [error, setError] = useState<string | null>(null);
   const host = usePlot(
     (theme) => {
-      const label = axisTitle(pca.loadings.axis);
       const margin = { l: 48, r: 12, t: 8, b: 38 };
       if (basis === "cars" && carsQuery.data) {
         return {
@@ -454,7 +451,7 @@ function SelectVariables({
           data: figure.data,
           layout: {
             shapes: figure.shapes,
-            xaxis: axisLayout(theme, label),
+            xaxis: spectralAxis(theme, pca.loadings.axis),
             yaxis: { ...axisLayout(theme, "RMSECV"), rangemode: "tozero" },
             margin,
           },
@@ -462,7 +459,7 @@ function SelectVariables({
       }
       return {
         data: selectionTraces(pca, selected, theme),
-        layout: { xaxis: axisLayout(theme, label), yaxis: axisLayout(theme, "Mean"), margin },
+        layout: { xaxis: spectralAxis(theme, pca.loadings.axis), yaxis: axisLayout(theme, "Mean"), margin },
       };
     },
     [pca, basis, ipls.data, carsQuery.data, selected.join(",")],
@@ -738,7 +735,7 @@ function Contributions({ pca, sample }: { pca: PcaPayload; sample: number | null
     (theme) => ({
       data: payload ? [contributionTrace(payload, which, theme)] : [],
       layout: {
-        xaxis: axisLayout(theme, axisTitle(pca.loadings.axis)),
+        xaxis: spectralAxis(theme, pca.loadings.axis),
         yaxis: axisLayout(theme, which === "spe" ? "e²" : "T² contribution"),
         margin: { l: 48, r: 12, t: 8, b: 38 },
       },

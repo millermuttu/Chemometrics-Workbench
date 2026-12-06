@@ -2,8 +2,7 @@ import Plotly from "plotly.js-gl2d-dist-min";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useSpectra, type SpectraPayload } from "@/api/queries";
-import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme } from "@/plot/theme";
-import { axisTitle } from "@/format";
+import { PLOT_CONFIG, ThemeName, axisLayout, baseLayout, readTheme, spectralAxis } from "@/plot/theme";
 import { bandTraces, spectraTraces } from "@/plot/traces";
 import { CannotLoad } from "@/states/CannotLoad";
 import { NotRun, notRun } from "@/states/NotRun";
@@ -76,7 +75,7 @@ function Plot({
       data,
       {
         ...baseLayout(theme),
-        xaxis: axisLayout(theme, axisTitle(primary.axis)),
+        xaxis: spectralAxis(theme, primary.axis),
         ...stacked,
       },
       PLOT_CONFIG,
