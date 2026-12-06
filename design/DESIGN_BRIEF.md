@@ -162,9 +162,12 @@ No mobile or tablet layouts · no marketing or landing page · no onboarding tou
 
 **§11.1 is settled.** *How do plots coexist within a single analysis tab?* **A titled panel grid, in one tab** — the answer `AnalysisResults.dc.html` drew and #48 built: scores, loadings, explained variance and diagnostics, each in a 24px-titled panel on `--surface`, two per row at 1440. Not a resizable split and not user-arranged panels: at the design width the grid fits without a scroll, and every panel keeps its title so a screenshot of one is self-describing. The row is laid out so Phase 2's predicted-vs-measured panel arrives beside the others rather than replacing them.
 
-Remaining:
+**§11.2 to §11.4 are settled** (maintainer, 2026-12-06, #422; `docs/decisions/0008-design-brief-open-questions.md`, from the evidence in `docs/phase-8/usability-audit.md`).
 
 1. ~~How do plots coexist within a single analysis tab?~~ **Settled above.**
-2. When two models are compared, is that a third tab or a split of two existing tabs?
-3. Does the canvas need groups or subgraphs once a project has forty nodes, or is pan/zoom plus the sidebar outline enough?
-4. Where do dataset *versions* appear — as nodes on the canvas, or only in the sidebar tree?
+2. ~~When two models are compared, is that a third tab or a split of two existing tabs?~~ **A tab of its own.** Picking two nodes opens an "A vs B" comparison tab, and two runs open a lineage tab. The split view still puts any two tabs side by side.
+3. ~~Does the canvas need groups or subgraphs once a project has forty nodes, or is pan/zoom plus the sidebar outline enough?~~ **Pan and zoom, Fit (F), the outline and keyboard Tab between nodes are enough.** The audit raised no finding on canvas size. Revisit if a real project shows otherwise.
+4. ~~Where do dataset *versions* appear — as nodes on the canvas, or only in the sidebar tree?~~ **In the outline only.** The canvas's source node names the version it runs on.
+5. *Added by the usability audit.* **Wavenumber axes (cm⁻¹) draw high to low by default**, as IR software does. Raman shift stays low to high, its own convention. To be built under #468.
+
+No question in this section is open.

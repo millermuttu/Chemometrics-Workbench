@@ -518,13 +518,31 @@
         "design/DESIGN_BRIEF.md section 11 has no open question, or each left open has a stated reason",
         "decisions that constrain code recorded in docs/decisions/"
       ],
+      "status": "passing",
+      "evidence": "2026-12-06, feature/422_design-questions. The maintainer answered the four questions in this session: comparison is a tab of its own, the canvas needs no groups yet, versions stay in the outline, and wavenumber axes are reversed by default. design/DESIGN_BRIEF.md §11 now records each answer with its reason and ends 'No question in this section is open.'. docs/decisions/0008-design-brief-open-questions.md records the decision and its evidence from docs/phase-8/usability-audit.md. The one answer that needs building is #468, ir-axis-direction in feature_list.json, which the exit run depends on. uv run python -m tests.check_feature_list: consistent.",
+      "notes": "Answers 2 to 4 record what is already built, so no code changes for them. Answer 5 (IR axes) is #468."
+    },
+    {
+      "id": "ir-axis-direction",
+      "priority": 28,
+      "area": "frontend",
+      "issue": 468,
+      "title": "Wavenumber axes draw high to low by default",
+      "depends_on": [
+        "design-questions"
+      ],
+      "user_visible_behavior": "A plot whose x axis is a wavenumber (cm-1) - spectra, loadings, coefficients, VIP, contributions - draws it high to low, as IR software does. Raman shift, wavelength and variable index keep their direction.",
+      "verification": [
+        "cd frontend && pnpm typecheck && pnpm lint && pnpm test && pnpm build - green",
+        "an e2e test on a wavenumber dataset finds the spectra and loadings x axes reversed, and a wavelength dataset's not"
+      ],
       "status": "not_started",
       "evidence": "",
-      "notes": ""
+      "notes": "Settled under #422 (maintainer, 2026-12-06), docs/decisions/0008-design-brief-open-questions.md."
     },
     {
       "id": "seeded-e2e-flake",
-      "priority": 28,
+      "priority": 29,
       "area": "frontend",
       "issue": 451,
       "title": "Seeded e2e project: one toBeVisible fails per full run, a different test each time",
@@ -540,7 +558,7 @@
     },
     {
       "id": "docs-phase-8",
-      "priority": 29,
+      "priority": 30,
       "area": "docs",
       "issue": 423,
       "title": "Phase 8 docs: projects, deleting, shortcuts",
@@ -561,7 +579,7 @@
     },
     {
       "id": "phase-8-exit-run",
-      "priority": 30,
+      "priority": 31,
       "area": "release",
       "issue": 424,
       "title": "Phase 8 exit run",
@@ -592,7 +610,8 @@
         "error-messages",
         "accessibility",
         "design-questions",
-        "docs-phase-8"
+        "docs-phase-8",
+        "ir-axis-direction"
       ],
       "user_visible_behavior": "None directly; the phase's exit criterion is demonstrated and v1.4.0 is released.",
       "verification": [
@@ -605,7 +624,7 @@
     },
     {
       "id": "signed-packages",
-      "priority": 31,
+      "priority": 32,
       "area": "packaging",
       "issue": 339,
       "title": "Signed packages for macOS and Windows",
