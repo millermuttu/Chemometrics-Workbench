@@ -88,6 +88,10 @@ test("from the keyboard alone: a step added on the canvas, saved, run and opened
     }
     expect(await focusedNode()).toMatch(/Mean centre/);
 
+    const ids = () =>
+      page.locator(".react-flow__node").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("data-id")));
+    const before = new Set(await ids());
+
     // A opens the add-step menu after it, focused on a step; Tab to PCA.
     await page.keyboard.press("a");
     const menu = page.getByRole("menu", { name: "Add a step" });
@@ -107,19 +111,27 @@ test("from the keyboard alone: a step added on the canvas, saved, run and opened
     }
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("unsaved")).toHaveCount(0);
+    // The node this test added, by id: the seeded canvas has other PCAs.
+    const [id] = (await ids()).filter((each) => !before.has(each));
+    expect(id).toBeTruthy();
     await page.locator("body").press("ControlOrMeta+Enter");
-    await expect(page.locator(".status")).toContainText("Done", { timeout: 60_000 });
+    // The added node itself turns complete: a status line or a notice could
+    // be an earlier run's, and notices are held while the canvas is in front.
+    await expect(page.locator(`.react-flow__node[data-id="${id}"] [data-state="complete"]`)).toBeVisible({
+      timeout: 60_000,
+    });
 
     // The new node, focused by Tab and opened with Enter, shows its result.
-    const node = page.locator(".react-flow__node").filter({ hasText: "PCA" }).last();
-    const id = await node.getAttribute("data-id");
     for (
       let i = 0;
-      i < 80 && (await page.evaluate(() => document.activeElement?.closest(".react-flow__node")?.getAttribute("data-id"))) !== id;
+      i < 400 && (await page.evaluate(() => document.activeElement?.closest(".react-flow__node")?.getAttribute("data-id"))) !== id;
       i++
     ) {
       await page.keyboard.press("Tab");
     }
+    expect(
+      await page.evaluate(() => document.activeElement?.closest(".react-flow__node")?.getAttribute("data-id")),
+    ).toBe(id);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("scores-plot")).toBeVisible();
   } finally {
