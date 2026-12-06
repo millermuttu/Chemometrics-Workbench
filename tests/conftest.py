@@ -1,6 +1,7 @@
 """Session-level wiring for the test suite.
 
-Two things live here: one BLAS thread per process, and the parity run record.
+Three things live here: one BLAS thread per process, a config home per test,
+and the parity run record.
 Comparisons are collected by `tests/parity.py` as they happen and written out
 once at the end, so a run produces one machine-readable document rather than a
 file per test. Under
@@ -22,6 +23,18 @@ from typing import Any  # noqa: E402
 import pytest  # noqa: E402
 
 from tests import parity  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _config_home(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test out of the developer's real config directory (#485).
+
+    Creating or opening a project records it in `<config dir>/projects.json`;
+    without this, each test's temporary project landed in the real registry
+    and the project menu listed thousands of them. A test that sets its own
+    config home overrides this one.
+    """
+    monkeypatch.setenv("CHEMOMETRICS_CONFIG_HOME", str(tmp_path_factory.mktemp("config")))
 
 
 def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
