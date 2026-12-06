@@ -65,7 +65,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from numpy.typing import NDArray
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
-from chemometrics_workbench import __version__, outliers, preprocessing, readers, selection
+from chemometrics_workbench import __version__, db, outliers, preprocessing, readers, selection
 from chemometrics_workbench.artifact import ArtifactError, write_artifact
 from chemometrics_workbench.checks import PipelineWarning, check_pipeline
 from chemometrics_workbench.classification import simca_class_metrics
@@ -321,6 +321,10 @@ def _switch_to(directory: Path, make: Any) -> Any:
             job_id=job.job_id,
         )
     with _CREATE_LOCK:
+        # The project left behind is closed, not kept open until the server
+        # stops: on Windows an open project.db cannot be moved or deleted
+        # (#475). The new project's engine is made again as it is opened.
+        db.dispose_all()
         try:
             project = make(directory)
         except ProjectError as error:
