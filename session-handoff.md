@@ -2,31 +2,24 @@
 
 Compact state for the next session. **Overwrite this file at the end of every session** — it is a snapshot, not a log. Read it first, then `feature_list.json`, `git log` on `dev`, and the open issues.
 
-**Updated:** 2026-12-06 (Phase 8 complete on `dev`; release not yet done)
+**Updated:** 2026-12-06 (after v1.4.0)
 
 ---
 
 ## Where things stand
 
-**Every Phase 8 feature is merged into `dev` and `passing`** in `feature_list.json`, except:
-- `phase-8-exit-run` (#424) is `in_progress`. Its walk and record are merged (#473): `docs/phase-8/exit-run.md`, recorded by `frontend/e2e/exit-run.spec.ts` in the `exit` Playwright project (port 8773). Version 1.4.0 is in `pyproject.toml`. Only the release half remains.
-- `signed-packages` (#339) stays `blocked` on an Apple Developer ID and a Windows signing certificate.
+**`v1.4.0` is released** (2026-12-06):
+- #474 merged dev into main after its e2e matrix (run 47622977936) passed on all three platforms.
+- The annotated tag was pushed, and the Release workflow (run 47624257551) published https://github.com/millermuttu/Chemometrics-Workbench/releases/tag/v1.4.0 with the Linux (74.0 MB), macOS (48.1 MB) and Windows (63.8 MB) packages.
+- #480 closed the phase: CLAUDE.md, the README, and the evidence in `feature_list.json`. Its exit run is `docs/phase-8/exit-run.md`, walked by `frontend/e2e/exit-run.spec.ts`.
 
-Merged this session, in order:
-- #421, accessibility: axe in e2e, `--ink3` contrast, the tab list, canvas keys Enter and A.
-- #422, design brief §11 settled: decision 0008.
-- #468, wavenumber axes drawn high to low. This was a new issue raised by #422's answer.
-- #451, the seeded e2e flake. Its root cause: #413's tab restore wiped a tab opened before the project loaded.
-- #423, how-tos for projects, deleting and shortcuts.
-- #424, the exit walk and version 1.4.0.
+Getting the matrix green on #474 took three fixes:
+- **#475:** a project switch now disposes the cached SQLite engines. Before, the old `project.db` stayed open, so on Windows its folder could not be moved or deleted.
+- **#477 (PRs #478 and #479):** three e2e races, in the keyboard-only accessibility test, a walkthrough run count, and `docs-helpers.ts` `branch()` reading a null box.
 
-The full local Playwright suite on the last branch passed 136/136.
+Every `feature_list.json` entry is `passing` except #339, signed packages, which stays `blocked` on an Apple Developer ID and a Windows signing certificate.
 
-**The release half of #424 is not started, and waits on the maintainer's go-ahead.** It is:
-1. a pull request from `dev` into `main`, whose CI runs the e2e matrix, which only runs on that PR (#392);
-2. once green, the merge;
-3. `git tag -a v1.4.0` and push it, which makes release.yml publish the release;
-4. then close #424, set `phase-8-exit-run` to `passing` with the release evidence, and close the phase: CLAUDE.md, the README's Phase 8 paragraph, and archiving `feature_list.json` into `docs/phase-8/`.
+**No next phase is opened.** `PROPOSAL.md` §16 holds the roadmap. Opening a phase is the maintainer's call.
 
 ## What Phase 8 left behind, worth knowing
 
@@ -84,7 +77,7 @@ that moves a quoted number fails the suite until the page is updated.
 so a user's pan survives), React Flow's `Controls` give a fit-view button, and the add-step menu
 opens away from the nearer window edge. `docs-examples.spec.ts` no longer reloads or drops upward.
 
-**Merging:** on 2026-12-05 the maintainer said to finish Phase 8's tasks in order, each through a pull request into `dev` merged once green; done through #473. That did not cover the dev-into-main merge or the v1.4.0 tag. No standing approval carries into a new session.
+**Merging:** on 2026-12-06 the maintainer approved the v1.4.0 release (dev into main, and the tag); done. No standing approval carries into a new session.
 
 **CI polling:** the unauthenticated `api.github.com` is rate-limited (60 requests an hour) and a
 30-second poll exhausts it; read check runs through `mcp__github__pull_request_read` instead.
@@ -135,5 +128,4 @@ which is the number #176 is judged by.
 
 ## Next action
 
-1. With the maintainer's go-ahead, release v1.4.0: open the `dev` into `main` pull request, wait for the e2e matrix, merge, push the annotated tag `v1.4.0`, and check the published release.
-2. Record the release in `phase-8-exit-run`'s evidence, then close the phase: CLAUDE.md, README and the archived feature list.
+1. When the maintainer opens Phase 9: archive `feature_list.json` into `docs/phase-8/`, write the new list from its issues and decisions, update CLAUDE.md, add the phase to `PROPOSAL.md` §16, and republish the proposal artifact.
